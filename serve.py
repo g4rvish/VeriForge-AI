@@ -41,6 +41,7 @@ import openai
 import taskbridge
 from veriforge.repair.budget import BashRepeatGuard, BudgetLimits, BudgetTracker, FileReadCache
 from veriforge.verification.file_probe import PROBE_SCRIPT, format_probe_summary, parse_probe_output
+from veriforge.verification.semantic_checks import detect_optimization_expectations, validate_optimization_csv
 from veriforge.verification.reviewer import REVIEWER_SYSTEM, parse_review_response
 
 MODEL = os.environ.get("MODEL_NAME", "")
@@ -1052,15 +1053,54 @@ class Agent:
     return "\n".join(lines)
 
   async def probe_deliverables(self) -> dict[str, Any]:
-    """Runs a deterministic stdlib check on generated files inside the task container."""
+    """Runs deterministic binary/path checks plus task-aware semantic CSV checks."""
+    import pathlib
     import shlex
+    import tempfile
     cmd = f"python3 -c {shlex.quote(PROBE_SCRIPT)} {shlex.quote(self.session.workdir)}"
     try:
       res = await self.session.exec(cmd, timeout_sec=30)
-      return parse_probe_output(res.get("output") or "")
+      probe = parse_probe_output(res.get("output") or "")
     except (taskbridge.TaskError, RuntimeError, ValueError) as exc:
       await self.session.log(f"veriforge probe skipped: {str(exc)[:180]}")
-      return {"files": [], "misplaced": [], "issues": []}
+      probe = {"files": [], "misplaced": [], "issues": []}
+
+    # Task-specific semantic deliverable validation for structured optimization CSVs.
+    expectations = detect_optimization_expectations(self.session.instruction)
+    if expectations.is_optimization_report:
+      misplaced_paths = {m.get("path") for m in (probe.get("misplaced") or [])}
+      csv_files = [
+          f.get("path")
+          for f in (probe.get("files") or [])
+          if f.get("ext") == ".csv"
+          and f.get("path")
+          and f.get("path") not in misplaced_paths
+          and "/inputs/" not in str(f.get("path"))
+      ]
+      if not csv_files and "csv" in self.session.instruction.lower():
+        probe.setdefault("issues", []).append(
+            "SEMANTIC CSV ERROR: task requests an optimization CSV report, but none was found inside workdir."
+        )
+      for csv_path in csv_files:
+        try:
+          raw_bytes = await self.session.read_file(csv_path)
+          with tempfile.NamedTemporaryFile(
+              mode="wb", suffix=".csv", delete=True
+          ) as tmp:
+            tmp.write(raw_bytes)
+            tmp.flush()
+            sem_issues = validate_optimization_csv(pathlib.Path(tmp.name), expectations)
+            # Replace temp filename with the real sandbox CSV path in diagnostics.
+            base_name = pathlib.Path(csv_path).name
+            tmp_name = pathlib.Path(tmp.name).name
+            probe.setdefault("issues", []).extend(
+                msg.replace(tmp_name, base_name) for msg in sem_issues
+            )
+        except Exception as exc:
+          await self.session.log(
+              f"veriforge semantic csv check skipped for {csv_path}: {str(exc)[:140]}"
+          )
+    return probe
 
   async def run_independent_review(self, candidate_summary: str) -> tuple[str, str]:
     """Runs deterministic file probe + fresh-context QA review.
