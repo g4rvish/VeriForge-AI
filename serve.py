@@ -155,6 +155,10 @@ How to work:
   (NEVER use multi-line/complex `python3 -c` or echo/heredoc blobs in bash). Never claim a command succeeded
   or a file exists unless you saw `exit code 0` AND verified the file exists on disk (e.g., `ls -l` / `read_file`).
 - Never write plain CSV/text into .xlsx/.docx/.pptx/.pdf extensions; build real binary files in Python.
+- For optimization/selection CSV tables: use EXACTLY one row per candidate (include rejected/invalid
+  candidates), mark the optimum using a dedicated selection column (e.g., selected=yes/no), record
+  constraint outcomes and rejection reasons for failing rows, and DO NOT add a duplicate 'Selected'/'Best'
+  summary row.
 - Produce office and binary formats (docx, xlsx, pdf, ...) with code, such as python3 and the libraries in the \
 container, so they are real files of that format.
 - First inventory project files, identify the latest governing revision (never silently mix

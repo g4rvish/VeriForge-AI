@@ -57,6 +57,25 @@ _LIST_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Explicit repeated labeled entries like "Design A: ... Design B: ... Design C: ..."
+_LABELED_ENTRY_RE = re.compile(
+    r"\b(design|option|candidate|alternative|configuration|config|case|variant|section|proposal|plan)\s+"
+    r"([A-Za-z0-9][A-Za-z0-9_\-]{0,15})\s*:",
+    re.IGNORECASE,
+)
+
+# Summary pseudo-rows that duplicate an already-listed optimum instead of using a selection column.
+_SUMMARY_ROW_LABELS = frozenset({
+    "selected",
+    "optimum",
+    "optimal",
+    "best",
+    "winner",
+    "recommended",
+    "chosen",
+    "summary",
+    "total",
+})
 _ID_HINTS = ("candidate_id", "design_id", "option_id", "candidate", "option", "design", "section", "id", "name", "label", "code", "size", "item")
 _STATUS_HINTS = ("constraint_status", "feasibility", "feasible", "outcome", "status", "result", "compliant", "pass_fail", "valid", "verdict", "passed", "pass")
 _REASON_HINTS = ("rejection_reason", "reject_reason", "failure_reason", "reason", "reject", "violation", "cause", "explanation", "notes", "comment")
@@ -90,6 +109,41 @@ def _norm_token(value: str) -> str:
   return re.sub(r"\s+", " ", (value or "").strip().lower())
 
 
+def _extract_repeated_labeled_candidates(text: str) -> list[str]:
+  """Extracts repeated labeled candidates like 'Design A:', 'Design B:', etc."""
+  by_noun: dict[str, list[str]] = {}
+  seen_per_noun: dict[str, set[str]] = {}
+  for m in _LABELED_ENTRY_RE.finditer(text):
+    noun = m.group(1).lower()
+    raw_id = m.group(2).strip()
+    label = f"{noun.capitalize()} {raw_id}"
+    key = raw_id.lower()
+    # Skip prose words like "Design note:" or "Option details:"
+    if key in {"note", "notes", "info", "details", "summary", "specs", "spec", "table", "report", "list", "criteria", "constraints", "objective", "selection", "results", "result", "data", "requirements"}:
+      continue
+    seen = seen_per_noun.setdefault(noun, set())
+    if key not in seen:
+      seen.add(key)
+      by_noun.setdefault(noun, []).append(label)
+  # Only accept nouns that appear at least twice, picking the largest family.
+  families = [vals for vals in by_noun.values() if len(vals) >= 2]
+  if not families:
+    return []
+  families.sort(key=len, reverse=True)
+  return families[0]
+
+
+def _candidate_matches(expected_label: str, seen_ids: set[str]) -> bool:
+  """Matches either full label ('design a') or bare token ('a') in the CSV."""
+  norm = _norm_token(expected_label)
+  if norm in seen_ids:
+    return True
+  parts = norm.split()
+  if len(parts) == 2 and parts[1] in seen_ids:
+    return True
+  return False
+
+
 def detect_optimization_expectations(instruction: str) -> OptimizationExpectations:
   """Infers general semantic CSV requirements from task instruction text."""
   text = instruction or ""
@@ -106,6 +160,10 @@ def detect_optimization_expectations(instruction: str) -> OptimizationExpectatio
     # Keep concise identifier-like tokens (avoid matching prose sentences).
     if len(cleaned) >= 2 and all(1 <= len(x) <= 24 for x in cleaned):
       expected_cands = cleaned
+  # Fallback / stronger signal: repeated labeled entries ("Design A: ... Design B: ...").
+  labeled_cands = _extract_repeated_labeled_candidates(text)
+  if len(labeled_cands) > len(expected_cands):
+    expected_cands = labeled_cands
 
   expected_count: int | None = None
   m_cnt = _COUNT_RE.search(text)
@@ -244,17 +302,27 @@ def validate_optimization_csv(
     )
 
   # 2. Candidate coverage (only against prompt-specified IDs or counts).
+  summary_rows = [k for k in seen_ids if k in _SUMMARY_ROW_LABELS]
+  if summary_rows:
+    issues.append(
+        f"SEMANTIC CSV ERROR ({path.name}): duplicate/pseudo summary row(s) detected: "
+        f"{sorted(summary_rows)}. Use one row per candidate and mark the optimum in a selection column."
+    )
+  seen_id_keys = set(seen_ids)
   if expectations.expected_candidates:
-    expected_norm = {_norm_token(c): c for c in expectations.expected_candidates}
-    missing = [orig for norm, orig in expected_norm.items() if norm not in seen_ids]
+    missing = [
+        orig for orig in expectations.expected_candidates
+        if not _candidate_matches(orig, seen_id_keys)
+    ]
     if missing:
       issues.append(
           f"SEMANTIC CSV ERROR ({path.name}): missing required candidate(s): {missing}."
       )
-  if expectations.expected_count is not None and len(seen_ids) < expectations.expected_count:
+  real_candidate_count = len(seen_id_keys - _SUMMARY_ROW_LABELS)
+  if expectations.expected_count is not None and real_candidate_count < expectations.expected_count:
     issues.append(
         f"SEMANTIC CSV ERROR ({path.name}): incomplete candidate coverage — "
-        f"found {len(seen_ids)} unique candidate(s), expected at least {expectations.expected_count}."
+        f"found {real_candidate_count} unique candidate(s), expected at least {expectations.expected_count}."
     )
 
   # 3. Constraint outcomes.

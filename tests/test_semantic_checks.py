@@ -196,6 +196,64 @@ class TestSemanticOptimizationCSV(unittest.TestCase):
     self.assertIn("A3", feedback)
     self.assertIn("missing rejection reason", feedback)
 
+  def test_repeated_labeled_candidates_extraction_and_coverage(self):
+    prompt = (
+        "Select the cheapest design satisfying load >= 1000 N and weight <= 20 kg. "
+        "Design A: 800 N, 12 kg, 8000. Design B: 1200 N, 25 kg, 9000. "
+        "Design C: 1100 N, 18 kg, 9500. Design D: 1300 N, 19 kg, 11000. "
+        "Evaluate every constraint, reject invalid designs, and generate a CSV report."
+    )
+    exp = detect_optimization_expectations(prompt)
+    self.assertTrue(exp.is_optimization_report)
+    self.assertEqual(exp.expected_candidates, ["Design A", "Design B", "Design C", "Design D"])
+    self.assertEqual(exp.expected_count, 4)
+
+    with tempfile.TemporaryDirectory() as tmp:
+      # Incomplete CSV with duplicate 'Selected' summary row -> must catch A, B, and summary row!
+      bad = Path(tmp) / "bad.csv"
+      bad.write_text(
+          "Design,Cost,Status,Rejection Reason,Selected\n"
+          "C,9500,PASS,,yes\n"
+          "D,11000,PASS,,no\n"
+          "Selected,9500,PASS,,yes\n",
+          encoding="utf-8",
+      )
+      joined = "\n".join(validate_optimization_csv(bad, exp))
+      self.assertIn("summary row", joined)
+      self.assertIn("Design A", joined)
+      self.assertIn("Design B", joined)
+      self.assertIn("incomplete candidate coverage", joined)
+
+      # Valid CSV with bare tokens (A, B, C, D) -> must PASS cleanly!
+      good_bare = Path(tmp) / "good_bare.csv"
+      good_bare.write_text(
+          "Design,Cost,Status,Rejection Reason,Selected\n"
+          "A,8000,FAIL,Load below 1000 N,no\n"
+          "B,9000,FAIL,Weight above 20 kg,no\n"
+          "C,9500,PASS,,yes\n"
+          "D,11000,PASS,,no\n",
+          encoding="utf-8",
+      )
+      self.assertEqual(validate_optimization_csv(good_bare, exp), [])
+
+      # Valid CSV with full labels (Design A..D) -> must PASS cleanly too!
+      good_full = Path(tmp) / "good_full.csv"
+      good_full.write_text(
+          "Design,Cost,Status,Rejection Reason,Selected\n"
+          "Design A,8000,FAIL,Load below 1000 N,no\n"
+          "Design B,9000,FAIL,Weight above 20 kg,no\n"
+          "Design C,9500,PASS,,yes\n"
+          "Design D,11000,PASS,,no\n",
+          encoding="utf-8",
+      )
+      self.assertEqual(validate_optimization_csv(good_full, exp), [])
+
+  def test_single_prose_label_not_treated_as_candidates(self):
+    prompt = "Optimize beam cost in a CSV report. Design note: check deflection limits."
+    exp = detect_optimization_expectations(prompt)
+    self.assertTrue(exp.is_optimization_report)
+    self.assertEqual(exp.expected_candidates, [])
+
 
 if __name__ == "__main__":
   unittest.main()
