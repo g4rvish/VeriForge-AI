@@ -18,6 +18,16 @@ _MUTATION_HINT_RE = re.compile(
     re.IGNORECASE,
 )
 
+_INLINE_PY_RE = re.compile(r"\bpython3?\s+-c\b", re.IGNORECASE)
+_QUOTED_LITERAL_RE = re.compile(r'(""".*?"""|\'\'\'.*?\'\'\'|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\')', re.DOTALL)
+_NUM_RE = re.compile(r"\b\d+(?:\.\d+)?\b")
+_ERROR_LINE_RE = re.compile(
+    r"(syntaxerror|indentationerror|nameerror|typeerror|valueerror|filenotfounderror|"
+    r"importerror|modulenotfounderror|permissionerror|unexpected eof|command not found|"
+    r"no such file or directory|invalid syntax)",
+    re.IGNORECASE,
+)
+
 
 @dataclass
 class BudgetLimits:
@@ -135,12 +145,47 @@ class FileReadCache:
     return False
 
 
-class BashRepeatGuard:
-  """Catches repeated identical bash calls (e.g. 14x identical `ls` loops)."""
+def is_complex_inline_python(command: str) -> bool:
+  """True for multi-line or long inline `python3 -c` snippets."""
+  if not _INLINE_PY_RE.search(command):
+    return False
+  return (
+      len(command) > 160
+      or "\n" in command
+      or "\\n" in command
+      or '"""' in command
+      or "'''" in command
+  )
 
-  def __init__(self, max_repeats: int = 2):
+
+def command_skeleton(command: str) -> str:
+  """Collapses literals/numbers/whitespace to match slightly varied retries."""
+  if is_complex_inline_python(command):
+    return "COMPLEX_INLINE_PYTHON"
+  text = _QUOTED_LITERAL_RE.sub("<STR>", command)
+  text = _NUM_RE.sub("<N>", text)
+  return re.sub(r"\s+", " ", text.strip().lower())
+
+
+def _error_kind(output: str) -> str:
+  m = _ERROR_LINE_RE.search(output or "")
+  return m.group(1).lower() if m else "nonzero_exit"
+
+
+class BashRepeatGuard:
+  """Blocks exact repeats AND repeated slightly varied failing bash commands.
+
+  Only resets on *effective* file modifications (`write_file`, `edit_file`, or
+  a `bash` command that exited 0 AND changed the workspace state). Failed,
+  timed-out, or ineffective mutating commands NEVER reset this guard.
+  """
+
+  def __init__(self, max_repeats: int = 2, max_failed_similar: int = 2):
     self.max_repeats = max(1, max_repeats)
-    self._counts: dict[str, int] = {}
+    self.max_failed_similar = max(1, max_failed_similar)
+    self._exact_counts: dict[str, int] = {}
+    self._failed_skeleton_counts: dict[str, int] = {}
+    self._failed_complex_py_count = 0
     self.blocked = 0
 
   @staticmethod
@@ -148,25 +193,85 @@ class BashRepeatGuard:
     return re.sub(r"\s+", " ", command.strip())
 
   def check_before_run(self, command: str) -> str | None:
-    """Returns a loop-breaker message if `command` is repeating too often."""
+    """Returns a loop-breaker message if the command repeats or stalls."""
     key = self._norm(command)
     if not key:
       return None
-    count = self._counts.get(key, 0) + 1
-    self._counts[key] = count
+
+    # 1. Exact duplicate call guard.
+    count = self._exact_counts.get(key, 0) + 1
+    self._exact_counts[key] = count
     if count > self.max_repeats:
       self.blocked += 1
+      hint = (
+          " Use write_file to create a .py script and execute it with `python3 script.py`."
+          if is_complex_inline_python(command)
+          else " Use the previous output, read a specific file with read_file, or move forward."
+      )
       return (
           f"[VeriForge loop guard: you already ran this exact bash command "
-          f"{count - 1} time(s) with no file edits in between. STOP repeating it. "
-          "Use the previous output, read a specific file with read_file/python3, "
-          "or move forward to creating/verifying deliverables.]"
+          f"{count - 1} time(s) with no effective workspace changes. STOP repeating it.{hint}]"
+      )
+
+    # 2. Complex inline `python3 -c` failure guard (even with minor edits).
+    if (
+        is_complex_inline_python(command)
+        and self._failed_complex_py_count >= self.max_failed_similar
+    ):
+      self.blocked += 1
+      return (
+          f"[VeriForge loop guard: complex inline `python3 -c` has already failed "
+          f"{self._failed_complex_py_count} time(s). STOP using inline `python3 -c` "
+          "for multi-line scripts. Use `write_file` to create a .py file (e.g. "
+          "`solve.py`), then execute `python3 solve.py` in a separate bash call.]"
+      )
+
+    # 3. Similar failing command skeleton guard (catches minor variations).
+    skel = command_skeleton(command)
+    fail_cnt = self._failed_skeleton_counts.get(skel, 0)
+    if fail_cnt >= self.max_failed_similar:
+      self.blocked += 1
+      return (
+          f"[VeriForge loop guard: a very similar bash command already failed "
+          f"{fail_cnt} time(s) ({skel[:80]}). STOP retrying slight variations. "
+          "Switch approach (e.g., use `write_file` for scripts or inspect the exact error).]"
       )
     return None
 
+  def record_outcome(
+      self,
+      command: str,
+      exit_code: int,
+      output: str = "",
+      *,
+      timed_out: bool = False,
+      workspace_changed: bool = False,
+  ) -> str:
+    """Updates guard state from a real tool outcome and returns optional coaching tip."""
+    failed = timed_out or exit_code != 0
+    if failed:
+      skel = command_skeleton(command)
+      self._failed_skeleton_counts[skel] = self._failed_skeleton_counts.get(skel, 0) + 1
+      if is_complex_inline_python(command):
+        self._failed_complex_py_count += 1
+        err_kind = _error_kind(output)
+        return (
+            f"\n[VeriForge tip: complex inline `python3 -c` failed ({err_kind}). "
+            "Do NOT tweak and retry `python3 -c`. Use `write_file` to save a `.py` "
+            "script, then run `python3 <script>.py` separately.]"
+        )
+      return ""
+
+    # Only reset when a command succeeded AND genuinely modified the workspace!
+    if workspace_changed:
+      self.reset()
+    return ""
+
   def reset(self) -> None:
-    """Clears repeat counts after any file modification."""
-    self._counts.clear()
+    """Clears repeat/failure counters after a verified effective workspace change."""
+    self._exact_counts.clear()
+    self._failed_skeleton_counts.clear()
+    self._failed_complex_py_count = 0
 
 
 def build_state_card(

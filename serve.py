@@ -151,8 +151,10 @@ How to work:
 - When the task says how the result is checked (a time limit, a format, a test), check it that way yourself.
 - Write each deliverable INSIDE {workdir} at the exact path, name, and format the task asks for (never drop
   files in a parent folder like /filesystem/).
-- ALWAYS write code/scripts with write_file (NEVER echo/heredoc blobs in bash), and run every script to verify
-  exit code 0. Never write plain CSV/text into .xlsx/.docx/.pptx/.pdf extensions; build real binary files in Python.
+- ALWAYS create Python scripts with write_file (e.g., solve.py) and run them with `python3 solve.py`
+  (NEVER use multi-line/complex `python3 -c` or echo/heredoc blobs in bash). Never claim a command succeeded
+  or a file exists unless you saw `exit code 0` AND verified the file exists on disk (e.g., `ls -l` / `read_file`).
+- Never write plain CSV/text into .xlsx/.docx/.pptx/.pdf extensions; build real binary files in Python.
 - Produce office and binary formats (docx, xlsx, pdf, ...) with code, such as python3 and the libraries in the \
 container, so they are real files of that format.
 - First inventory project files, identify the latest governing revision (never silently mix
@@ -1811,18 +1813,63 @@ class Agent:
       cap = min(cap, max(1, int(left - self.finish_margin)))
     loop_msg = self.bash_guard.check_before_run(command)
     if loop_msg is not None:
-      await self.session.log('veriforge bash loop blocked')
+      await self.session.log(f'veriforge bash loop blocked ({self.bash_guard.blocked})')
       return loop_msg
+    is_mutating = self.read_cache.invalidate_if_mutating_bash(command)
+    before_fp = await self._workspace_fingerprint() if is_mutating else None
     result = await self.session.exec(
         command, taskbridge.positive_int(timeout_sec, 120, cap)
     )
-    if self.read_cache.invalidate_if_mutating_bash(command):
-      self.bash_guard.reset()
-    note = " (timed out)" if result.get("timed_out") else ""
-    return (
-        "exit code"
-        f" {result['exit_code']}{note}\n{result['output'] or '(no output)'}"
+    exit_code = int(result.get("exit_code", 0))
+    timed_out = bool(result.get("timed_out"))
+    raw_output = result.get("output") or "(no output)"
+    changed = False
+    if is_mutating and not timed_out and exit_code == 0:
+      after_fp = await self._workspace_fingerprint()
+      changed = (before_fp is not None and after_fp is not None and after_fp != before_fp)
+    tip = self.bash_guard.record_outcome(
+        command,
+        exit_code,
+        raw_output,
+        timed_out=timed_out,
+        workspace_changed=changed,
     )
+    note = " (timed out)" if timed_out else ""
+    if timed_out or exit_code != 0:
+      return (
+          f"STATUS: FAILED — exit code {exit_code}{note} "
+          "(do NOT assume files were created or modified)\n"
+          f"{raw_output}{tip}"
+      )
+    return f"exit code {exit_code}\n{raw_output}{tip}"
+
+  async def _workspace_fingerprint(self) -> str | None:
+    """Fast file count/size/mtime hash inside workdir to detect real changes."""
+    import shlex
+    script = (
+        "import hashlib, os, sys\n"
+        "r = sys.argv[1]; h = hashlib.sha256(); items = []\n"
+        "for dp, ds, fs in os.walk(r):\n"
+        "  ds[:] = [d for d in sorted(ds) if d not in ('.git', '__pycache__', '.venv')]\n"
+        "  for f in sorted(fs):\n"
+        "    p = os.path.join(dp, f)\n"
+        "    try:\n"
+        "      s = os.stat(p)\n"
+        "      items.append((os.path.relpath(p, r), s.st_size, int(s.st_mtime_ns)))\n"
+        "    except OSError:\n"
+        "      pass\n"
+        "h.update(repr(items).encode())\n"
+        "print(h.hexdigest()[:16])\n"
+    )
+    cmd = f"python3 -c {shlex.quote(script)} {shlex.quote(self.session.workdir)}"
+    try:
+      res = await self.session.exec(cmd, timeout_sec=10)
+      if int(res.get("exit_code", 1)) == 0:
+        lines = (res.get("output") or "").strip().splitlines()
+        return lines[-1] if lines else None
+    except Exception:
+      pass
+    return None
 
   async def read_file(self, path: str) -> str:
     """Reads a UTF-8 text file from `path` in the task container.
