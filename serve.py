@@ -39,6 +39,8 @@ from typing import Any
 
 import openai
 import taskbridge
+from veriforge.repair.budget import BudgetLimits, BudgetTracker, FileReadCache
+from veriforge.verification.reviewer import REVIEWER_SYSTEM, parse_review_response
 
 MODEL = os.environ.get("MODEL_NAME", "")
 # The model's highest reasoning level: max for Claude, GLM, GPT-6 and
@@ -66,6 +68,15 @@ DIRECT_MCP_CHARS = 40_000
 MAX_TOOLS = 128
 KEEP_RECENT_RESULTS = 12
 FINISH_MARGIN_SEC = 180
+VERIFORGE_ENABLE_REVIEW = os.environ.get("VERIFORGE_ENABLE_REVIEW", "1") == "1"
+VERIFORGE_MAX_REPAIR_ROUNDS = int(os.environ.get("VERIFORGE_MAX_REPAIR_ROUNDS", "2"))
+READ_CACHE_ENABLED = os.environ.get("READ_CACHE_ENABLED", "1") == "1"
+MAX_TASK_TOKENS = int(os.environ.get("MAX_TASK_TOKENS", "0"))
+MAX_LLM_CALLS = int(os.environ.get("MAX_LLM_CALLS", "0"))
+MAX_TASK_COST_USD = float(os.environ.get("MAX_TASK_COST_USD", "0"))
+PROMPT_USD_PER_1M = float(os.environ.get("PROMPT_USD_PER_1M", "0"))
+COMPLETION_USD_PER_1M = float(os.environ.get("COMPLETION_USD_PER_1M", "0"))
+CACHED_USD_PER_1M = float(os.environ.get("CACHED_USD_PER_1M", "0"))
 RETRY_WAITS = (5, 15, 30, 60, 120)
 # How endpoints word an error saying the conversation no longer fits (xAI's:
 # "maximum prompt length is N but the request contains M tokens"). OpenAI's
@@ -140,7 +151,14 @@ How to work:
 improve it.
 - Produce office and binary formats (docx, xlsx, pdf, ...) with code, such as python3 and the libraries in the \
 container, so they are real files of that format.
-- Before you finish, open every deliverable again and check that it is complete and readable.
+- First inventory project files, identify the latest governing revision (never silently mix
+  draft/superseded revisions with final ones), and record exact source citations (file + page/sheet/cell).
+- Maintain a Constraint Register in /tmp/veriforge_constraints.json separating HARD safety/feasibility
+  constraints (G-gate: failing ANY hard constraint caps score at 0.4) from soft optimization objectives.
+- Before you finish, run a separate Python verification script to independently re-check math, units,
+  every hard constraint, missing inputs, and that every deliverable exists, is non-empty, and opens cleanly.
+- If any check fails, repair the solution WITHOUT breaking already-passing hard constraints and re-verify;
+  if an issue cannot be resolved, state it honestly in your final summary.
 - You have about {minutes} minutes in total; the time left is shown after the results of your tools.
 
 When the work is done, answer without calling a tool: a short summary of what you delivered (the path of each file) \
@@ -819,6 +837,18 @@ class Agent:
     # whether calls go to the Responses API rather than Chat Completions
     self.responses = MODEL.lower().startswith(RESPONSES_MODELS)
     self.finish_margin = FINISH_MARGIN_SEC
+    self.budget = BudgetTracker(
+        BudgetLimits(
+            max_total_tokens=MAX_TASK_TOKENS,
+            max_llm_calls=MAX_LLM_CALLS,
+            max_cost_usd=MAX_TASK_COST_USD,
+            prompt_usd_per_1m=PROMPT_USD_PER_1M,
+            completion_usd_per_1m=COMPLETION_USD_PER_1M,
+            cached_usd_per_1m=CACHED_USD_PER_1M,
+        )
+    )
+    self.read_cache = FileReadCache(enabled=READ_CACHE_ENABLED)
+    self.repair_rounds_used = 0
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -852,6 +882,10 @@ class Agent:
       left = self.session.time_left()
       if left is not None and left < self.finish_margin:
         return await self.finish("Time is almost up.")
+      cap_hit = self.budget.check_limit()
+      if cap_hit:
+        await self.session.log(f'veriforge budget stop: {cap_hit}')
+        return await self.finish(cap_hit)
       try:
         reply = await self.complete(head=head)
       except OutOfTime:
@@ -885,6 +919,18 @@ class Agent:
           })
           continue
         if visible(reply.text) or nudges >= 2:
+          if (
+              VERIFORGE_ENABLE_REVIEW
+              and visible(reply.text)
+              and self.repair_rounds_used < VERIFORGE_MAX_REPAIR_ROUNDS
+              and (left is None or left > self.finish_margin + 60)
+          ):
+            review_feedback = await self.run_independent_review(text)
+            if review_feedback:
+              self.repair_rounds_used += 1
+              nudges, head = 0, ''
+              self.messages.append({"role": "user", "content": review_feedback})
+              continue
           return text or self.session.final_message
         nudges += 1  # only consecutive empty turns end the run
         self.messages.append({
@@ -947,6 +993,42 @@ class Agent:
     except (CutOff, openai.OpenAIError, OutOfTime):
       text = ""
     return text or self.session.final_message
+
+  async def run_independent_review(self, candidate_summary: str) -> str | None:
+    """Runs one fresh-context QA review without leaking worker reasoning."""
+    review_messages = [
+        {"role": "system", "content": REVIEWER_SYSTEM},
+        {
+            "role": "user",
+            "content": (
+                f"=== TASK INSTRUCTION ===\n{self.session.instruction}\n\n"
+                f"=== WORKER FINAL SUMMARY ===\n{candidate_summary}\n\n"
+                "Check for missing deliverables, wrong units, unverified hard "
+                "constraints, missing source citations, or unsupported claims."
+            ),
+        },
+    ]
+    try:
+      reply = await self.stream(review_messages, "none", self.finish_margin)
+      await self.report(reply)
+    except (openai.OpenAIError, StreamCut, asyncio.TimeoutError, CutOff) as exc:
+      await self.session.log(f"veriforge review skipped: {str(exc)[:180]}")
+      return None
+    result = parse_review_response(visible(reply.text))
+    await self.session.log(
+        f"veriforge review verdict={result.verdict} passed={result.passed} "
+        f"issues={len(result.issues)}"
+    )
+    if result.passed or result.verdict == "UNPARSEABLE":
+      return None
+    lines = [
+        f"=== VERIFORGE INDEPENDENT REVIEW (round {self.repair_rounds_used + 1}/{VERIFORGE_MAX_REPAIR_ROUNDS}) ===",
+        "Fix every issue below, re-verify in Python without breaking passing hard constraints, then summarize again:",
+    ]
+    for idx, issue in enumerate(result.issues, start=1):
+      hint = f" Fix: {issue.fix_hint}" if issue.fix_hint else ""
+      lines.append(f"{idx}. [{issue.severity.upper()}] {issue.description}{hint}")
+    return "\n".join(lines)
 
   async def connect_mcp(self) -> str:
     """Connects to the task's MCP servers and registers their tools.
@@ -1493,6 +1575,9 @@ class Agent:
         )
         or 0
     )
+    self.budget.record(
+        usage.prompt_tokens or 0, usage.completion_tokens or 0, cached
+    )
     await self.session.usage(
         MODEL, usage.prompt_tokens or 0, usage.completion_tokens or 0, cached
     )
@@ -1575,6 +1660,7 @@ class Agent:
     result = await self.session.exec(
         command, taskbridge.positive_int(timeout_sec, 120, cap)
     )
+    self.read_cache.invalidate_if_mutating_bash(command)
     note = " (timed out)" if result.get("timed_out") else ""
     return (
         "exit code"
@@ -1596,7 +1682,9 @@ class Agent:
           f"{path} is a binary file ({len(data)} bytes); inspect it with bash"
           " (python3, unzip -l, ...)"
       )
-    return data.decode("utf-8", "replace") or "(empty file)"
+    decoded = data.decode("utf-8", "replace") or "(empty file)"
+    cached_note = self.read_cache.note_read(self.path(path), decoded)
+    return cached_note if cached_note is not None else decoded
 
   async def write_file(
       self, path: str, content: str, append: bool = False
@@ -1614,6 +1702,7 @@ class Agent:
     size = await self.session.write_file(
         self.path(path), content, append=bool(append)
     )
+    self.read_cache.invalidate(self.path(path))
     return f"{path} now holds {size} bytes"
 
   async def edit_file(
@@ -1644,6 +1733,7 @@ class Agent:
         self.path(path),
         text.replace(old_text, new_text, -1 if replace_all else 1),
     )
+    self.read_cache.invalidate(self.path(path))
     return f"replaced {count if replace_all else 1} occurrence(s) in {path}"
 
   def unread(self) -> list[dict[str, Any]]:
@@ -1748,6 +1838,7 @@ class Agent:
     )
     await self.session.log(f"context: replaced {cut - 2} messages with notes")
     self.prompt_tokens = self.estimate_prompt_tokens()
+    self.read_cache.invalidate_all()
     return True
 
   def cut_unread(self) -> bool:
