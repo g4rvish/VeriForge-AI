@@ -57,6 +57,17 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
             results["issues"].append(
                 f"INVALID BINARY FORMAT: {p} ({size} B) does NOT start with %PDF-. Generate it with a real PDF library."
             )
+    elif ext == ".zip":
+        try:
+            with zipfile.ZipFile(p) as zf:
+                names = zf.namelist()
+                if not names:
+                    results["issues"].append(f"EMPTY ZIP archive (0 members): {p}")
+                bad = zf.testzip()
+                if bad:
+                    results["issues"].append(f"CORRUPT ZIP archive: {p} (bad member {bad})")
+        except Exception as exc:
+            results["issues"].append(f"INVALID ZIP archive: {p} ({exc})")
     elif ext == ".py":
         try:
             import py_compile
@@ -65,7 +76,7 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
             results["issues"].append(f"PYTHON SYNTAX ERROR in {p}: {exc}")
     results["files"].append(rec)
 
-DELIV_EXTS = {".xlsx", ".xlsm", ".docx", ".pptx", ".pdf", ".dxf", ".ifc", ".csv", ".md", ".py", ".json"}
+DELIV_EXTS = {".xlsx", ".xlsm", ".docx", ".pptx", ".pdf", ".zip", ".dxf", ".ifc", ".csv", ".md", ".py", ".json"}
 # Check files inside workdir (excluding obvious source subtrees if huge).
 if workdir.exists():
     for root, dirs, files in os.walk(workdir):

@@ -135,6 +135,40 @@ class FileReadCache:
     return False
 
 
+class BashRepeatGuard:
+  """Catches repeated identical bash calls (e.g. 14x identical `ls` loops)."""
+
+  def __init__(self, max_repeats: int = 2):
+    self.max_repeats = max(1, max_repeats)
+    self._counts: dict[str, int] = {}
+    self.blocked = 0
+
+  @staticmethod
+  def _norm(command: str) -> str:
+    return re.sub(r"\s+", " ", command.strip())
+
+  def check_before_run(self, command: str) -> str | None:
+    """Returns a loop-breaker message if `command` is repeating too often."""
+    key = self._norm(command)
+    if not key:
+      return None
+    count = self._counts.get(key, 0) + 1
+    self._counts[key] = count
+    if count > self.max_repeats:
+      self.blocked += 1
+      return (
+          f"[VeriForge loop guard: you already ran this exact bash command "
+          f"{count - 1} time(s) with no file edits in between. STOP repeating it. "
+          "Use the previous output, read a specific file with read_file/python3, "
+          "or move forward to creating/verifying deliverables.]"
+      )
+    return None
+
+  def reset(self) -> None:
+    """Clears repeat counts after any file modification."""
+    self._counts.clear()
+
+
 def build_state_card(
     plan: EngineeringPlan | None = None,
     register: ConstraintRegister | None = None,

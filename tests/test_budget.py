@@ -4,7 +4,13 @@ import unittest
 
 from veriforge.doc_intel.provenance import ProvenanceStore, SourceRecord
 from veriforge.planning.schemas import Constraint, EngineeringPlan
-from veriforge.repair.budget import BudgetLimits, BudgetTracker, FileReadCache, build_state_card
+from veriforge.repair.budget import (
+    BashRepeatGuard,
+    BudgetLimits,
+    BudgetTracker,
+    FileReadCache,
+    build_state_card,
+)
 from veriforge.verification.register import ConstraintRegister
 
 
@@ -60,6 +66,17 @@ class TestBudgetAndCache(unittest.TestCase):
     self.assertIn("G=1", card)
     self.assertIn("n_manning", card)
     self.assertIn("Budget: 1 calls", card)
+
+  def test_bash_repeat_guard_blocks_spin_loops(self):
+    g = BashRepeatGuard(max_repeats=2)
+    self.assertIsNone(g.check_before_run("ls project/"))
+    self.assertIsNone(g.check_before_run("ls   project/"))
+    msg = g.check_before_run("ls project/")
+    self.assertIsNotNone(msg)
+    self.assertIn("loop guard", msg)
+    self.assertEqual(g.blocked, 1)
+    g.reset()
+    self.assertIsNone(g.check_before_run("ls project/"))
 
 
 if __name__ == "__main__":

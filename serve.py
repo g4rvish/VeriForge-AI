@@ -39,7 +39,7 @@ from typing import Any
 
 import openai
 import taskbridge
-from veriforge.repair.budget import BudgetLimits, BudgetTracker, FileReadCache
+from veriforge.repair.budget import BashRepeatGuard, BudgetLimits, BudgetTracker, FileReadCache
 from veriforge.verification.file_probe import PROBE_SCRIPT, format_probe_summary, parse_probe_output
 from veriforge.verification.reviewer import REVIEWER_SYSTEM, parse_review_response
 
@@ -851,6 +851,7 @@ class Agent:
         )
     )
     self.read_cache = FileReadCache(enabled=READ_CACHE_ENABLED)
+    self.bash_guard = BashRepeatGuard(max_repeats=2)
     self.repair_rounds_used = 0
 
   async def run(self) -> str:
@@ -1686,10 +1687,15 @@ class Agent:
     left = self.session.time_left()
     if left is not None:
       cap = min(cap, max(1, int(left - self.finish_margin)))
+    loop_msg = self.bash_guard.check_before_run(command)
+    if loop_msg is not None:
+      await self.session.log('veriforge bash loop blocked')
+      return loop_msg
     result = await self.session.exec(
         command, taskbridge.positive_int(timeout_sec, 120, cap)
     )
-    self.read_cache.invalidate_if_mutating_bash(command)
+    if self.read_cache.invalidate_if_mutating_bash(command):
+      self.bash_guard.reset()
     note = " (timed out)" if result.get("timed_out") else ""
     return (
         "exit code"
@@ -1732,6 +1738,7 @@ class Agent:
         self.path(path), content, append=bool(append)
     )
     self.read_cache.invalidate(self.path(path))
+    self.bash_guard.reset()
     return f"{path} now holds {size} bytes"
 
   async def edit_file(
@@ -1763,6 +1770,7 @@ class Agent:
         text.replace(old_text, new_text, -1 if replace_all else 1),
     )
     self.read_cache.invalidate(self.path(path))
+    self.bash_guard.reset()
     return f"replaced {count if replace_all else 1} occurrence(s) in {path}"
 
   def unread(self) -> list[dict[str, Any]]:

@@ -32,6 +32,10 @@ class TestFileProbe(unittest.TestCase):
       (workdir / "bad.py").write_text("def broken(:\n  pass\n", encoding="utf-8")
       # 4. Misplaced file directly in parent (/filesystem equivalent).
       (parent / "wrong_place.md").write_text("oops", encoding="utf-8")
+      # 5. Empty 0-byte submission.zip & valid empty-member-rejected zip.
+      (workdir / "submission.zip").write_bytes(b"")
+      with zipfile.ZipFile(workdir / "empty_members.zip", "w"):
+        pass
 
       proc = subprocess.run(
           [sys.executable, "-c", PROBE_SCRIPT, str(workdir)],
@@ -46,6 +50,8 @@ class TestFileProbe(unittest.TestCase):
       self.assertNotIn("real.xlsx", joined)
       self.assertIn("PYTHON SYNTAX ERROR", joined)
       self.assertIn("MISPLACED deliverable", joined)
+      self.assertIn("submission.zip", joined)
+      self.assertIn("EMPTY ZIP archive", joined)
       self.assertIn("DETERMINISTIC FILE/FORMAT FAILURES", format_probe_summary(probe))
 
 
