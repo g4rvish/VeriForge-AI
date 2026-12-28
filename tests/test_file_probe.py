@@ -1,0 +1,53 @@
+"""Offline tests for the deterministic deliverable binary/location probe."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+from veriforge.verification.file_probe import (
+    PROBE_SCRIPT,
+    format_probe_summary,
+    parse_probe_output,
+)
+
+
+class TestFileProbe(unittest.TestCase):
+
+  def test_detects_fake_xlsx_misplaced_file_and_bad_python(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      parent = Path(tmp)
+      workdir = parent / "task_dir"
+      workdir.mkdir()
+
+      # 1. Fake plain-text .xlsx inside workdir.
+      (workdir / "fake.xlsx").write_text("col1,col2\n1,2\n", encoding="utf-8")
+      # 2. Valid minimal OOXML zip inside workdir.
+      with zipfile.ZipFile(workdir / "real.xlsx", "w") as zf:
+        zf.writestr("xl/workbook.xml", "<workbook/>")
+      # 3. Broken Python syntax.
+      (workdir / "bad.py").write_text("def broken(:\n  pass\n", encoding="utf-8")
+      # 4. Misplaced file directly in parent (/filesystem equivalent).
+      (parent / "wrong_place.md").write_text("oops", encoding="utf-8")
+
+      proc = subprocess.run(
+          [sys.executable, "-c", PROBE_SCRIPT, str(workdir)],
+          capture_output=True,
+          text=True,
+          check=True,
+      )
+      probe = parse_probe_output(proc.stdout)
+      joined = "\n".join(probe["issues"])
+      self.assertIn("INVALID BINARY FORMAT", joined)
+      self.assertIn("fake.xlsx", joined)
+      self.assertNotIn("real.xlsx", joined)
+      self.assertIn("PYTHON SYNTAX ERROR", joined)
+      self.assertIn("MISPLACED deliverable", joined)
+      self.assertIn("DETERMINISTIC FILE/FORMAT FAILURES", format_probe_summary(probe))
+
+
+if __name__ == "__main__":
+  unittest.main()

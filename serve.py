@@ -40,6 +40,7 @@ from typing import Any
 import openai
 import taskbridge
 from veriforge.repair.budget import BudgetLimits, BudgetTracker, FileReadCache
+from veriforge.verification.file_probe import PROBE_SCRIPT, format_probe_summary, parse_probe_output
 from veriforge.verification.reviewer import REVIEWER_SYSTEM, parse_review_response
 
 MODEL = os.environ.get("MODEL_NAME", "")
@@ -147,8 +148,10 @@ How to work:
 - Read the whole task, then look at the files you were given before choosing an approach.
 - Work in small, verified steps. Compute numbers with code rather than by hand, and check units.
 - When the task says how the result is checked (a time limit, a format, a test), check it that way yourself.
-- Write each deliverable exactly where, under the name and in the format the task asks for. Write it early, then \
-improve it.
+- Write each deliverable INSIDE {workdir} at the exact path, name, and format the task asks for (never drop
+  files in a parent folder like /filesystem/).
+- ALWAYS write code/scripts with write_file (NEVER echo/heredoc blobs in bash), and run every script to verify
+  exit code 0. Never write plain CSV/text into .xlsx/.docx/.pptx/.pdf extensions; build real binary files in Python.
 - Produce office and binary formats (docx, xlsx, pdf, ...) with code, such as python3 and the libraries in the \
 container, so they are real files of that format.
 - First inventory project files, identify the latest governing revision (never silently mix
@@ -994,14 +997,40 @@ class Agent:
       text = ""
     return text or self.session.final_message
 
+  async def probe_deliverables(self) -> dict[str, Any]:
+    """Runs a deterministic stdlib check on generated files inside the task container."""
+    import shlex
+    cmd = f"python3 -c {shlex.quote(PROBE_SCRIPT)} {shlex.quote(self.session.workdir)}"
+    try:
+      res = await self.session.exec(cmd, timeout_sec=30)
+      return parse_probe_output(res.get("output") or "")
+    except (taskbridge.TaskError, RuntimeError, ValueError) as exc:
+      await self.session.log(f"veriforge probe skipped: {str(exc)[:180]}")
+      return {"files": [], "misplaced": [], "issues": []}
+
   async def run_independent_review(self, candidate_summary: str) -> str | None:
-    """Runs one fresh-context QA review without leaking worker reasoning."""
+    """Runs deterministic file probe + one fresh-context QA review."""
+    probe = await self.probe_deliverables()
+    probe_issues = probe.get("issues") or []
+    probe_summary = format_probe_summary(probe)
+    await self.session.log(
+        f"veriforge probe files={len(probe.get('files') or [])} issues={len(probe_issues)}"
+    )
+    # Deterministic hard-fail short-circuit: never let an LLM rubber-stamp broken/fake files!
+    if probe_issues:
+      lines = [
+          f"=== VERIFORGE DETERMINISTIC FILE AUDIT FAILED (round {self.repair_rounds_used + 1}/{VERIFORGE_MAX_REPAIR_ROUNDS}) ===",
+          "Fix EVERY file/format/location error below using Python/write_file, re-run scripts to verify exit code 0, then summarize again:",
+          probe_summary,
+      ]
+      return "\n".join(lines)
     review_messages = [
         {"role": "system", "content": REVIEWER_SYSTEM},
         {
             "role": "user",
             "content": (
                 f"=== TASK INSTRUCTION ===\n{self.session.instruction}\n\n"
+                f"=== ON-DISK DELIVERABLE PROBE ===\n{probe_summary}\n\n"
                 f"=== WORKER FINAL SUMMARY ===\n{candidate_summary}\n\n"
                 "Check for missing deliverables, wrong units, unverified hard "
                 "constraints, missing source citations, or unsupported claims."
