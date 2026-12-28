@@ -1,6 +1,6 @@
-"""Offline end-to-end integration tests for serve.py + veriforge hooks.
+"""Offline end-to-end integration tests for harness.py + veriforge hooks.
 
-Runs the real `Agent` class from `serve.py` using a fake Session and scripted
+Runs the real `Agent` class from `harness.py` using a fake Session and scripted
 LLM stream replies (zero network, zero paid API calls). Stubs `openai` only if
 not installed in the host test Python.
 """
@@ -74,7 +74,7 @@ def _ensure_websockets_stub() -> None:
 _ensure_openai_stub()
 _ensure_websockets_stub()
 
-import serve  # noqa: E402
+import harness  # noqa: E402
 
 
 class FakeUsage:
@@ -143,7 +143,7 @@ class TestServeIntegration(unittest.TestCase):
 
   def test_read_cache_dedup_and_invalidation(self):
     sess = FakeSession()
-    agent = serve.Agent(sess)
+    agent = harness.Agent(sess)
 
     first = asyncio.run(agent.read_file("spec.md"))
     self.assertIn("Load w = 10 kN/m.", first)
@@ -158,7 +158,7 @@ class TestServeIntegration(unittest.TestCase):
 
   def test_independent_review_triggers_repair_without_leaking_worker_thoughts(self):
     sess = FakeSession()
-    agent = serve.Agent(sess)
+    agent = harness.Agent(sess)
     seen_calls = []
 
     scripted = [
@@ -179,15 +179,15 @@ class TestServeIntegration(unittest.TestCase):
       return scripted.pop(0)
 
     agent.stream = fake_stream
-    orig_enable = serve.VERIFORGE_ENABLE_REVIEW
-    orig_max = serve.VERIFORGE_MAX_REPAIR_ROUNDS
-    serve.VERIFORGE_ENABLE_REVIEW = True
-    serve.VERIFORGE_MAX_REPAIR_ROUNDS = 2
+    orig_enable = harness.VERIFORGE_ENABLE_REVIEW
+    orig_max = harness.VERIFORGE_MAX_REPAIR_ROUNDS
+    harness.VERIFORGE_ENABLE_REVIEW = True
+    harness.VERIFORGE_MAX_REPAIR_ROUNDS = 2
     try:
       result = asyncio.run(agent.run())
     finally:
-      serve.VERIFORGE_ENABLE_REVIEW = orig_enable
-      serve.VERIFORGE_MAX_REPAIR_ROUNDS = orig_max
+      harness.VERIFORGE_ENABLE_REVIEW = orig_enable
+      harness.VERIFORGE_MAX_REPAIR_ROUNDS = orig_max
 
     self.assertIn("bending and shear checks", result)
     self.assertEqual(agent.repair_rounds_used, 1)
@@ -198,7 +198,7 @@ class TestServeIntegration(unittest.TestCase):
 
   def test_budget_limit_stops_loop_cleanly(self):
     sess = FakeSession()
-    agent = serve.Agent(sess)
+    agent = harness.Agent(sess)
     agent.budget.limits.max_llm_calls = 1
 
     calls = 0
@@ -225,6 +225,12 @@ class TestServeIntegration(unittest.TestCase):
     self.assertIn("Stopped cleanly", out)
     self.assertTrue(any("budget stop" in log for log in sess.logs))
 
+
+  def test_serve_entrypoint_exports_harness(self):
+    import serve  # noqa: E402
+    self.assertIs(serve.Agent, harness.Agent)
+    self.assertIs(serve.solve, harness.solve)
+    self.assertTrue(callable(serve.main))
 
 if __name__ == "__main__":
   unittest.main()

@@ -41,7 +41,7 @@ def _ensure_stubs() -> None:
 
 _ensure_stubs()
 
-import serve  # noqa: E402
+import harness  # noqa: E402
 from veriforge.repair.budget import BashRepeatGuard, is_complex_inline_python  # noqa: E402
 
 
@@ -125,7 +125,7 @@ class TestBashGuardRegression(unittest.TestCase):
         return len(content.encode("utf-8"))
 
     sess = _Sess()
-    agent = serve.Agent(sess)
+    agent = harness.Agent(sess)
     responses = []
     for i in range(6):
       cmd = (

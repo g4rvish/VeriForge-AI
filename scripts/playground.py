@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Interactive CLI playground for VeriForge AI using local Ollama + Docker sandbox.
 
-Reuses the real VeriForge AI harness (`serve.Agent` + `veriforge.*` modules)
+Reuses the real VeriForge AI harness (`harness.Agent` + `veriforge.*` modules)
 without modifying `submission.yaml`, `serve.py`, `taskbridge.py`, or `artifacts/`.
 
 Launch (inside Ubuntu WSL 2, from the repo root):
@@ -378,7 +378,7 @@ class PlaygroundResult:
     return asdict(self)
 
 
-def load_serve_module(
+def load_harness_module(
     model: str,
     base_url: str,
     max_output_tokens: int = 2048,
@@ -387,7 +387,7 @@ def load_serve_module(
     max_repair_rounds: int = 1,
     max_llm_calls: int = 0,
 ):
-  """Configures env vars and imports the real `serve.py` harness."""
+  """Configures env vars and imports the real `harness.py` agent harness."""
   os.environ["MODEL_NAME"] = model
   os.environ["OPENAI_BASE_URL"] = base_url
   os.environ.setdefault("OPENAI_API_KEY", "ollama")
@@ -397,15 +397,15 @@ def load_serve_module(
   os.environ["VERIFORGE_MAX_REPAIR_ROUNDS"] = str(max_repair_rounds)
   os.environ["MAX_LLM_CALLS"] = str(max_llm_calls)
 
-  import serve  # pylint: disable=import-outside-toplevel
+  import harness  # pylint: disable=import-outside-toplevel
 
   # Keep module globals synced if called repeatedly with different flags.
-  serve.MODEL = model
-  serve.COMPACT_AT_TOKENS = compact_at_tokens
-  serve.VERIFORGE_ENABLE_REVIEW = enable_review
-  serve.VERIFORGE_MAX_REPAIR_ROUNDS = max_repair_rounds
-  serve.MAX_LLM_CALLS = max_llm_calls
-  return serve
+  harness.MODEL = model
+  harness.COMPACT_AT_TOKENS = compact_at_tokens
+  harness.VERIFORGE_ENABLE_REVIEW = enable_review
+  harness.VERIFORGE_MAX_REPAIR_ROUNDS = max_repair_rounds
+  harness.MAX_LLM_CALLS = max_llm_calls
+  return harness
 
 
 def _build_instruction(prompt: str, ws: TaskWorkspace) -> str:
@@ -446,7 +446,7 @@ def run_task(
     print(f"[model]     {model} @ {base_url}")
     print(f"[sandbox]   Docker {image} (--network none, --read-only, /work)")
 
-  serve = load_serve_module(
+  harness_mod = load_harness_module(
       model=model,
       base_url=base_url,
       enable_review=enable_review,
@@ -462,7 +462,7 @@ def run_task(
       timeout_sec=timeout_sec,
       stream_logs=stream_logs,
   )
-  agent = serve.Agent(session)
+  agent = harness_mod.Agent(session)
   if agent_stream_override is not None:
     agent.stream = agent_stream_override
 

@@ -152,7 +152,7 @@ class TestSemanticOptimizationCSV(unittest.TestCase):
       sys.modules["websockets.asyncio.server"] = srv
       sys.modules["websockets.exceptions"] = exc
 
-    import serve
+    import harness
 
     class _Sess:
       workdir = "/work"
@@ -188,7 +188,7 @@ class TestSemanticOptimizationCSV(unittest.TestCase):
         return 0
 
     sess = _Sess()
-    agent = serve.Agent(sess)
+    agent = harness.Agent(sess)
     verdict, feedback = asyncio.run(agent.run_independent_review("Selected A1 — all done!"))
     self.assertEqual(verdict, "FAIL")
     self.assertIn("duplicate candidate identifier", feedback)

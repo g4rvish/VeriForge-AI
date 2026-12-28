@@ -29,7 +29,7 @@ where `p` is the fraction of constraints met and **`G = 1` only when every hard 
 flowchart TD
     T["Task Container (No Internet)<br/>Project files, PDF/XLSX/DOCX/CAD, MCP servers"]
     E["Evaluator / WebSocket Bridge (taskbridge.py)"]
-    S["Serve Container (serve.py, uid 1000, read-only root)"]
+    S["Serve Container (serve.py -> harness.py, uid 1000, read-only root)"]
     M["Model API (google-cloud/&lt;id&gt; via egress proxy)"]
 
     T <--> E
@@ -53,7 +53,8 @@ flowchart TD
 ```text
 VeriForge-AI/
 ├── submission.yaml             # Eligible model_api: google-cloud/gpt-oss-120b + /opt/harness build
-├── serve.py                    # custom-openai base + VeriForge hooks (cache, loop guard, file probe, QA review)
+├── harness.py                  # VeriForge AI agent logic (tools, cache, loop guard, file probe, semantic CSV, QA review)
+├── serve.py                    # Slim WebSocket server entry point wrapping harness.solve
 ├── taskbridge.py               # Unmodified Google WebSocket/MCP transport layer
 ├── requirements.txt            # Pinned openai + websockets
 ├── veriforge/

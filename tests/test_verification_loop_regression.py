@@ -41,7 +41,7 @@ def _ensure_stubs() -> None:
 
 _ensure_stubs()
 
-import serve  # noqa: E402
+import harness  # noqa: E402
 
 
 class FakeUsage:
@@ -107,18 +107,18 @@ class FakeSession:
 class TestVerificationLoopRegression(unittest.TestCase):
 
   def setUp(self):
-    self._orig_enable = serve.VERIFORGE_ENABLE_REVIEW
-    self._orig_max = serve.VERIFORGE_MAX_REPAIR_ROUNDS
-    serve.VERIFORGE_ENABLE_REVIEW = True
-    serve.VERIFORGE_MAX_REPAIR_ROUNDS = 1  # exact playground config that hit the bug!
+    self._orig_enable = harness.VERIFORGE_ENABLE_REVIEW
+    self._orig_max = harness.VERIFORGE_MAX_REPAIR_ROUNDS
+    harness.VERIFORGE_ENABLE_REVIEW = True
+    harness.VERIFORGE_MAX_REPAIR_ROUNDS = 1  # exact playground config that hit the bug!
 
   def tearDown(self):
-    serve.VERIFORGE_ENABLE_REVIEW = self._orig_enable
-    serve.VERIFORGE_MAX_REPAIR_ROUNDS = self._orig_max
+    harness.VERIFORGE_ENABLE_REVIEW = self._orig_enable
+    harness.VERIFORGE_MAX_REPAIR_ROUNDS = self._orig_max
 
   def test_post_repair_verification_runs_and_blocks_false_pass(self):
     sess = FakeSession()
-    agent = serve.Agent(sess)
+    agent = harness.Agent(sess)
     review_calls = 0
 
     scripted = [
@@ -134,7 +134,7 @@ class TestVerificationLoopRegression(unittest.TestCase):
 
     async def fake_stream(messages, tool_choice="auto", reserve=None, head=None):
       nonlocal review_calls
-      if messages[0]["content"] == serve.REVIEWER_SYSTEM:
+      if messages[0]["content"] == harness.REVIEWER_SYSTEM:
         review_calls += 1
       return scripted.pop(0)
 
@@ -152,7 +152,7 @@ class TestVerificationLoopRegression(unittest.TestCase):
 
   def test_post_repair_verification_passes_cleanly_when_fixed(self):
     sess = FakeSession()
-    agent = serve.Agent(sess)
+    agent = harness.Agent(sess)
     review_calls = 0
 
     scripted = [
@@ -164,7 +164,7 @@ class TestVerificationLoopRegression(unittest.TestCase):
 
     async def fake_stream(messages, tool_choice="auto", reserve=None, head=None):
       nonlocal review_calls
-      if messages[0]["content"] == serve.REVIEWER_SYSTEM:
+      if messages[0]["content"] == harness.REVIEWER_SYSTEM:
         review_calls += 1
       return scripted.pop(0)
 
@@ -179,7 +179,7 @@ class TestVerificationLoopRegression(unittest.TestCase):
 
   def test_unparseable_reviewer_never_passes(self):
     sess = FakeSession()
-    agent = serve.Agent(sess)
+    agent = harness.Agent(sess)
     scripted = [
         FakeReply(text="All constraints satisfied."),
         FakeReply(text="hmm seems mostly fine maybe"),
@@ -196,7 +196,7 @@ class TestVerificationLoopRegression(unittest.TestCase):
 
   def test_budget_exit_after_repair_marks_unverified(self):
     sess = FakeSession()
-    agent = serve.Agent(sess)
+    agent = harness.Agent(sess)
     agent.budget.limits.max_llm_calls = 2
 
     scripted = [
