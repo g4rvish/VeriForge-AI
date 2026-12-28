@@ -365,6 +365,7 @@ class PlaygroundResult:
   final_answer: str
   runtime_sec: float
   repair_rounds_used: int
+  final_verification_verdict: str
   tool_calls: list[str]
   verification_events: list[str]
   generated_files: list[dict[str, Any]]
@@ -490,6 +491,7 @@ def run_task(
       final_answer=final_answer,
       runtime_sec=runtime_sec,
       repair_rounds_used=getattr(agent, "repair_rounds_used", 0),
+      final_verification_verdict=getattr(agent, "last_verification_verdict", "NOT_RUN"),
       tool_calls=list(getattr(session, "tool_calls", [])),
       verification_events=list(getattr(session, "verification_events", [])),
       generated_files=gen_files,
@@ -515,6 +517,7 @@ def print_result(result: PlaygroundResult) -> None:
   print("VERIFORGE AI PLAYGROUND REPORT")
   print(bar)
   print(f"Workspace : {result.workspace_dir}")
+  print(f"Verdict   : {result.final_verification_verdict}")
   print(f"Runtime   : {result.runtime_sec:.2f} s")
   print(
       f"Tokens    : {result.tokens['input']:,} in "

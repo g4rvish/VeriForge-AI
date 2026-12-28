@@ -853,6 +853,9 @@ class Agent:
     self.read_cache = FileReadCache(enabled=READ_CACHE_ENABLED)
     self.bash_guard = BashRepeatGuard(max_repeats=2)
     self.repair_rounds_used = 0
+    self.repair_pending_verification = False
+    self.last_verification_verdict = "NOT_RUN"
+    self.last_verification_details = ""
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -923,19 +926,39 @@ class Agent:
           })
           continue
         if visible(reply.text) or nudges >= 2:
-          if (
-              VERIFORGE_ENABLE_REVIEW
-              and visible(reply.text)
-              and self.repair_rounds_used < VERIFORGE_MAX_REPAIR_ROUNDS
-              and (left is None or left > self.finish_margin + 60)
-          ):
-            review_feedback = await self.run_independent_review(text)
-            if review_feedback:
+          final_text = text or self.session.final_message
+          if VERIFORGE_ENABLE_REVIEW and visible(reply.text):
+            if left is not None and left <= self.finish_margin + 60:
+              self.last_verification_verdict = "SKIPPED"
+              self.last_verification_details = (
+                  "Insufficient time remaining for post-repair/final verification."
+              )
+              await self.session.log(
+                  "veriforge review verdict=SKIPPED passed=False reason=low_time"
+              )
+              return self._format_final_answer(
+                  final_text, "SKIPPED", self.last_verification_details
+              )
+            verdict, feedback = await self.run_independent_review(text)
+            if verdict == "PASS":
+              return self._format_final_answer(final_text, "PASS")
+            if (
+                verdict == "FAIL"
+                and self.repair_rounds_used < VERIFORGE_MAX_REPAIR_ROUNDS
+            ):
               self.repair_rounds_used += 1
-              nudges, head = 0, ''
-              self.messages.append({"role": "user", "content": review_feedback})
+              self.repair_pending_verification = True
+              nudges, head = 0, ""
+              self.messages.append({"role": "user", "content": feedback})
               continue
-          return text or self.session.final_message
+            return self._format_final_answer(final_text, verdict, feedback)
+          if self.repair_pending_verification:
+            return self._format_final_answer(
+                final_text,
+                "SKIPPED",
+                "Repair executed without a completed post-repair verification.",
+            )
+          return final_text
         nudges += 1  # only consecutive empty turns end the run
         self.messages.append({
             "role": "user",
@@ -996,7 +1019,37 @@ class Agent:
       )
     except (CutOff, openai.OpenAIError, OutOfTime):
       text = ""
-    return text or self.session.final_message
+    final_text = text or self.session.final_message
+    if VERIFORGE_ENABLE_REVIEW and (
+        self.repair_pending_verification or self.last_verification_verdict != "PASS"
+    ):
+      verdict = (
+          "SKIPPED"
+          if self.repair_pending_verification
+          or self.last_verification_verdict == "NOT_RUN"
+          else self.last_verification_verdict
+      )
+      details = self.last_verification_details or (
+          f"Run ended before verification passed ({why})"
+      )
+      return self._format_final_answer(final_text, verdict, details)
+    return final_text
+
+  def _format_final_answer(
+      self, text: str, verdict: str, details: str = ""
+  ) -> str:
+    if verdict == "PASS":
+      return text
+    lines = [
+        f"[VERIFORGE STATUS: UNVERIFIED / NOT PASSED — verdict={verdict}]",
+        "Warning: Independent verification did NOT pass. Claims below are unverified.",
+    ]
+    if details.strip():
+      lines.append(details.strip())
+    lines.append("")
+    lines.append("--- Worker Draft Summary (Unverified) ---")
+    lines.append(text or "(empty)")
+    return "\n".join(lines)
 
   async def probe_deliverables(self) -> dict[str, Any]:
     """Runs a deterministic stdlib check on generated files inside the task container."""
@@ -1009,22 +1062,34 @@ class Agent:
       await self.session.log(f"veriforge probe skipped: {str(exc)[:180]}")
       return {"files": [], "misplaced": [], "issues": []}
 
-  async def run_independent_review(self, candidate_summary: str) -> str | None:
-    """Runs deterministic file probe + one fresh-context QA review."""
+  async def run_independent_review(self, candidate_summary: str) -> tuple[str, str]:
+    """Runs deterministic file probe + fresh-context QA review.
+
+    Returns:
+      Tuple `(verdict, feedback)` where `verdict` is one of
+      `"PASS"`, `"FAIL"`, `"UNPARSEABLE"`, or `"SKIPPED"`.
+    """
+    is_post_repair = self.repair_pending_verification
+    phase = "post_repair" if is_post_repair else "initial"
     probe = await self.probe_deliverables()
     probe_issues = probe.get("issues") or []
     probe_summary = format_probe_summary(probe)
     await self.session.log(
-        f"veriforge probe files={len(probe.get('files') or [])} issues={len(probe_issues)}"
+        f"veriforge probe phase={phase} files={len(probe.get('files') or [])} "
+        f"issues={len(probe_issues)}"
     )
     # Deterministic hard-fail short-circuit: never let an LLM rubber-stamp broken/fake files!
     if probe_issues:
       lines = [
-          f"=== VERIFORGE DETERMINISTIC FILE AUDIT FAILED (round {self.repair_rounds_used + 1}/{VERIFORGE_MAX_REPAIR_ROUNDS}) ===",
+          f"=== VERIFORGE DETERMINISTIC FILE AUDIT FAILED (phase={phase}, round {self.repair_rounds_used}/{VERIFORGE_MAX_REPAIR_ROUNDS}) ===",
           "Fix EVERY file/format/location error below using Python/write_file, re-run scripts to verify exit code 0, then summarize again:",
           probe_summary,
       ]
-      return "\n".join(lines)
+      feedback = "\n".join(lines)
+      self.last_verification_verdict = "FAIL"
+      self.last_verification_details = feedback
+      self.repair_pending_verification = False
+      return ("FAIL", feedback)
     review_messages = [
         {"role": "system", "content": REVIEWER_SYSTEM},
         {
@@ -1042,23 +1107,40 @@ class Agent:
       reply = await self.stream(review_messages, "none", self.finish_margin)
       await self.report(reply)
     except (openai.OpenAIError, StreamCut, asyncio.TimeoutError, CutOff) as exc:
-      await self.session.log(f"veriforge review skipped: {str(exc)[:180]}")
-      return None
+      reason = f"Reviewer call failed or timed out: {str(exc)[:180]}"
+      self.last_verification_verdict = "SKIPPED"
+      self.last_verification_details = reason
+      self.repair_pending_verification = False
+      await self.session.log(
+          f"veriforge review phase={phase} verdict=SKIPPED passed=False reason={str(exc)[:140]}"
+      )
+      return ("SKIPPED", reason)
     result = parse_review_response(visible(reply.text))
+    self.repair_pending_verification = False
     await self.session.log(
-        f"veriforge review verdict={result.verdict} passed={result.passed} "
+        f"veriforge review phase={phase} verdict={result.verdict} passed={result.passed} "
         f"issues={len(result.issues)}"
     )
-    if result.passed or result.verdict == "UNPARSEABLE":
-      return None
+    if result.passed:
+      self.last_verification_verdict = "PASS"
+      self.last_verification_details = ""
+      return ("PASS", "")
+    if result.verdict == "UNPARSEABLE":
+      reason = "; ".join(i.description for i in result.issues) or "Unparseable reviewer response."
+      self.last_verification_verdict = "UNPARSEABLE"
+      self.last_verification_details = reason
+      return ("UNPARSEABLE", reason)
     lines = [
-        f"=== VERIFORGE INDEPENDENT REVIEW (round {self.repair_rounds_used + 1}/{VERIFORGE_MAX_REPAIR_ROUNDS}) ===",
+        f"=== VERIFORGE INDEPENDENT REVIEW FAILED (phase={phase}, round {self.repair_rounds_used}/{VERIFORGE_MAX_REPAIR_ROUNDS}) ===",
         "Fix every issue below, re-verify in Python without breaking passing hard constraints, then summarize again:",
     ]
     for idx, issue in enumerate(result.issues, start=1):
       hint = f" Fix: {issue.fix_hint}" if issue.fix_hint else ""
       lines.append(f"{idx}. [{issue.severity.upper()}] {issue.description}{hint}")
-    return "\n".join(lines)
+    feedback = "\n".join(lines)
+    self.last_verification_verdict = "FAIL"
+    self.last_verification_details = feedback
+    return ("FAIL", feedback)
 
   async def connect_mcp(self) -> str:
     """Connects to the task's MCP servers and registers their tools.
