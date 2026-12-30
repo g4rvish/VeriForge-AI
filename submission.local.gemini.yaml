@@ -1,0 +1,22 @@
+# LOCAL DEVELOPMENT ONLY — NOT FOR OFFICIAL KAGGLE SUBMISSION.
+# The official submission.yaml remains pinned to google-cloud/<id>.
+# Requires GEMINI_API_KEY in your environment or git-ignored --env-file.
+#
+# Example validation (no API call):
+#   cd ../ple && uv run python -m kit validate ../veriforge-ai/submission.local.gemini.yaml
+#
+# Example check (synthetic kit smoke test; uses free-tier quota — do NOT activate billing):
+#   cd ../ple && uv run python -m kit check --env-file local.env ../veriforge-ai/submission.local.gemini.yaml
+
+name: veriforge-ai-gemini-dev
+model_api: gemini/gemini-3.5-flash
+install: >-
+  uv venv --python 3.12 /opt/harness/venv
+  && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
+serve: /opt/harness/venv/bin/python {src}/serve.py
+env:
+  COMPACT_AT_TOKENS: "150000"
+  MAX_OUTPUT_TOKENS: "8192"
+  REASONING_EFFORT: "high"
+  VERIFORGE_ENABLE_REVIEW: "1"
+  VERIFORGE_MAX_REPAIR_ROUNDS: "2"

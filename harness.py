@@ -41,6 +41,7 @@ from typing import Any
 
 import openai
 import taskbridge
+from veriforge.repair.backends import classify_api_error, parse_retry_after_sec
 from veriforge.repair.budget import BashRepeatGuard, BudgetLimits, BudgetTracker, FileReadCache
 from veriforge.verification.file_probe import PROBE_SCRIPT, format_probe_summary, parse_probe_output
 from veriforge.verification.register import audit_constraint_register_json
@@ -869,6 +870,8 @@ class Agent:
     self.repair_pending_verification = False
     self.last_verification_verdict = "NOT_RUN"
     self.last_verification_details = ""
+    self.reported_models: list[str] = []
+    self.call_latencies_ms: list[float] = []
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -1355,8 +1358,17 @@ class Agent:
     reserve = self.finish_margin if reserve is None else reserve
     waits = iter(RETRY_WAITS)
     while True:
+      retry_after = None
+      err_category = "TRANSIENT"
+      call_t0 = asyncio.get_running_loop().time()
       try:
         reply = await self.stream(self.messages, tool_choice, reserve, head)
+        self.call_latencies_ms.append(
+            round((asyncio.get_running_loop().time() - call_t0) * 1000, 1)
+        )
+        reported = getattr(reply, "model", "") or ""
+        if reported and reported not in self.reported_models:
+          self.reported_models.append(str(reported))
         if reply.finish is None:
           raise StreamCut("the stream ended without a finish reason")
         await self.record(reply)
@@ -1364,8 +1376,11 @@ class Agent:
       except openai.APIStatusError as exc:
         if exc.status_code == 400 and await self.remedy(str(exc)):
           continue
-        if not (exc.status_code in (408, 409, 429) or exc.status_code >= 500):
+        err_category, retryable = classify_api_error(exc.status_code, str(exc))
+        if not retryable:
           raise
+        resp = getattr(exc, "response", None)
+        retry_after = parse_retry_after_sec(getattr(resp, "headers", None))
         failure = exc
       except StreamBadRequest as exc:
         if await self.remedy(str(exc)):
@@ -1373,19 +1388,23 @@ class Agent:
         raise
       # a connection error, a timeout, or a stream that errored or ended early
       except (openai.APIError, StreamCut) as exc:
+        err_category, _ = classify_api_error(None, str(exc))
         failure = exc
       wait = next(waits, None)
       if wait is None:
         raise failure
+      if retry_after is not None:
+        wait = max(wait, retry_after)
       left = self.session.time_left()
       if left is not None and left - wait < reserve:
         await self.session.log(
-            f"model call failed ({str(failure)[:300]}); no time left to wait"
-            f" {wait}s"
+            f"veriforge api retry category={err_category} failed ({str(failure)[:260]}); "
+            f"no time left to wait {wait:.1f}s"
         )
         raise OutOfTime(str(failure)[:300]) from failure
       await self.session.log(
-          f"model call failed ({str(failure)[:300]}); again in {wait}s"
+          f"veriforge api retry category={err_category} ({str(failure)[:260]}); "
+          f"again in {wait:.1f}s"
       )
       await asyncio.sleep(wait)
 

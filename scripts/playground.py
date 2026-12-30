@@ -40,6 +40,7 @@ if str(REPO_ROOT) not in sys.path:
   sys.path.insert(0, str(REPO_ROOT))
 
 from veriforge.doc_intel.inventory import scan_workspace  # noqa: E402
+from veriforge.repair.backends import DEV_BACKENDS, resolve_backend_env  # noqa: E402
 
 DEFAULT_MODEL = "qwen3-8k:latest"
 DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1"
@@ -372,6 +373,9 @@ class PlaygroundResult:
   tokens: dict[str, int]
   cache_hits: int
   blocked_bash_loops: int
+  backend: str = 'ollama'
+  reported_models: list[str] = field(default_factory=list)
+  call_latencies_ms: list[float] = field(default_factory=list)
   error: str | None = None
 
   def to_dict(self) -> dict[str, Any]:
@@ -386,11 +390,15 @@ def load_harness_module(
     enable_review: bool = True,
     max_repair_rounds: int = 1,
     max_llm_calls: int = 0,
+    api_key: str | None = None,
 ):
   """Configures env vars and imports the real `harness.py` agent harness."""
   os.environ["MODEL_NAME"] = model
   os.environ["OPENAI_BASE_URL"] = base_url
-  os.environ.setdefault("OPENAI_API_KEY", "ollama")
+  if api_key:
+    os.environ["OPENAI_API_KEY"] = api_key
+  else:
+    os.environ.setdefault("OPENAI_API_KEY", "ollama")
   os.environ["MAX_OUTPUT_TOKENS"] = str(max_output_tokens)
   os.environ["COMPACT_AT_TOKENS"] = str(compact_at_tokens)
   os.environ["VERIFORGE_ENABLE_REVIEW"] = "1" if enable_review else "0"
@@ -423,8 +431,9 @@ def run_task(
     prompt: str,
     input_files: list[str | Path] | None = None,
     *,
-    model: str = DEFAULT_MODEL,
-    base_url: str = DEFAULT_BASE_URL,
+    model: str | None = None,
+    base_url: str | None = None,
+    backend: str = 'ollama',
     image: str = DEFAULT_IMAGE,
     workspaces_dir: Path = DEFAULT_WORKSPACES_DIR,
     timeout_sec: float = 900.0,
@@ -436,6 +445,11 @@ def run_task(
     agent_stream_override: Any | None = None,
 ) -> PlaygroundResult:
   """Executes one interactive engineering task in an isolated workspace."""
+  resolved = resolve_backend_env(
+      backend, model_override=model, base_url_override=base_url
+  )
+  model = resolved.model
+  base_url = resolved.base_url
   ws = create_task_workspace(workspaces_dir, prompt, input_files)
   instruction = _build_instruction(prompt, ws)
 
@@ -449,9 +463,12 @@ def run_task(
   harness_mod = load_harness_module(
       model=model,
       base_url=base_url,
+      max_output_tokens=resolved.max_output_tokens,
+      compact_at_tokens=resolved.compact_at_tokens,
       enable_review=enable_review,
       max_repair_rounds=max_repair_rounds,
       max_llm_calls=max_llm_calls,
+      api_key=resolved.api_key,
   )
 
   factory = session_factory or DockerSandboxSession
@@ -503,6 +520,9 @@ def run_task(
       },
       cache_hits=agent.read_cache.hits,
       blocked_bash_loops=agent.bash_guard.blocked,
+      backend=resolved.name,
+      reported_models=list(getattr(agent, 'reported_models', [])),
+      call_latencies_ms=list(getattr(agent, 'call_latencies_ms', [])),
       error=err_text,
   )
   summary_path = ws.task_dir / "run_summary.json"
@@ -517,6 +537,8 @@ def print_result(result: PlaygroundResult) -> None:
   print("VERIFORGE AI PLAYGROUND REPORT")
   print(bar)
   print(f"Workspace : {result.workspace_dir}")
+  rm_str = ", ".join(result.reported_models) if result.reported_models else result.model
+  print(f"Backend   : {result.backend} | Model: {result.model} (reported: {rm_str})")
   print(f"Verdict   : {result.final_verification_verdict}")
   print(f"Runtime   : {result.runtime_sec:.2f} s")
   print(
@@ -609,6 +631,7 @@ def interactive_loop(args: argparse.Namespace) -> int:
     result = run_task(
         prompt=line,
         input_files=pending_files,
+        backend=args.backend,
         model=args.model,
         base_url=args.base_url,
         image=args.image,
@@ -634,8 +657,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
       default=[],
       help="Attach an input file (repeatable). Copied safely into the task workspace.",
   )
-  p.add_argument("--model", default=DEFAULT_MODEL, help=f"Ollama model name (default: {DEFAULT_MODEL}).")
-  p.add_argument("--base-url", default=DEFAULT_BASE_URL, help=f"OpenAI-compatible API URL (default: {DEFAULT_BASE_URL}).")
+  p.add_argument("--backend", choices=sorted(DEV_BACKENDS), default="ollama", help="Dev backend: ollama (default, local ₹0) or gemini (free-tier GEMINI_API_KEY).")
+  p.add_argument("--model", default=None, help="Override backend default model name.")
+  p.add_argument("--base-url", default=None, help="Override backend default OpenAI-compatible API URL.")
   p.add_argument("--image", default=DEFAULT_IMAGE, help=f"Cached Docker sandbox image (default: {DEFAULT_IMAGE}).")
   p.add_argument("--workspaces-dir", default=str(DEFAULT_WORKSPACES_DIR), help="Directory for isolated per-task workspaces.")
   p.add_argument("--timeout-sec", type=float, default=900.0, help="Per-task wall-clock limit in seconds (default: 900).")
@@ -652,6 +676,7 @@ def main(argv: list[str] | None = None) -> int:
     res = run_task(
         prompt=args.prompt,
         input_files=args.file,
+        backend=args.backend,
         model=args.model,
         base_url=args.base_url,
         image=args.image,
