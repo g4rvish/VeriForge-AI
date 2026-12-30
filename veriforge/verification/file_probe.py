@@ -74,6 +74,31 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
             py_compile.compile(str(p), doraise=True)
         except Exception as exc:
             results["issues"].append(f"PYTHON SYNTAX ERROR in {p}: {exc}")
+    elif ext == ".json":
+        try:
+            json.loads(p.read_text(encoding="utf-8-sig"))
+        except Exception as exc:
+            results["issues"].append(f"INVALID JSON in {p}: {exc}")
+    elif ext == ".ifc":
+        try:
+            ifc_head = p.read_bytes()[:64]
+            if b"ISO-10303-21" not in ifc_head:
+                results["issues"].append(
+                    f"INVALID IFC FORMAT: {p} ({size} B) does not start with ISO-10303-21 STEP header."
+                )
+        except OSError:
+            pass
+    elif ext == ".dxf":
+        try:
+            dxf_head = p.read_bytes()[:256]
+            is_binary_dxf = dxf_head.startswith(b"AutoCAD Binary DXF")
+            is_ascii_dxf = b"SECTION" in dxf_head.upper() or dxf_head.lstrip().startswith((b"0\r\n", b"0\n", b"999\r\n", b"999\n"))
+            if not (is_binary_dxf or is_ascii_dxf):
+                results["issues"].append(
+                    f"INVALID DXF FORMAT: {p} ({size} B) does not have a valid ASCII or binary DXF header."
+                )
+        except OSError:
+            pass
     results["files"].append(rec)
 
 DELIV_EXTS = {".xlsx", ".xlsm", ".docx", ".pptx", ".pdf", ".zip", ".dxf", ".ifc", ".csv", ".md", ".py", ".json"}

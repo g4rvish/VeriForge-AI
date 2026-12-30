@@ -54,6 +54,36 @@ class TestFileProbe(unittest.TestCase):
       self.assertIn("EMPTY ZIP archive", joined)
       self.assertIn("DETERMINISTIC FILE/FORMAT FAILURES", format_probe_summary(probe))
 
+  def test_detects_corrupt_json_ifc_and_dxf_while_accepting_valid_headers(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      workdir = Path(tmp) / "work"
+      workdir.mkdir()
+
+      (workdir / "bad.json").write_text("{broken: json", encoding="utf-8")
+      (workdir / "good.json").write_text('{"ok": true}', encoding="utf-8")
+      (workdir / "bad.ifc").write_text("not a step file", encoding="utf-8")
+      (workdir / "good.ifc").write_text("ISO-10303-21;\nHEADER;\nENDSEC;\n", encoding="utf-8")
+      (workdir / "bad.dxf").write_text("plain text drawing", encoding="utf-8")
+      (workdir / "good.dxf").write_text("0\nSECTION\n2\nHEADER\n0\nENDSEC\n0\nEOF\n", encoding="utf-8")
+
+      proc = subprocess.run(
+          [sys.executable, "-c", PROBE_SCRIPT, str(workdir)],
+          capture_output=True,
+          text=True,
+          check=True,
+      )
+      probe = parse_probe_output(proc.stdout)
+      joined = "\n".join(probe["issues"])
+      self.assertIn("INVALID JSON", joined)
+      self.assertIn("bad.json", joined)
+      self.assertNotIn("good.json", joined)
+      self.assertIn("INVALID IFC FORMAT", joined)
+      self.assertIn("bad.ifc", joined)
+      self.assertNotIn("good.ifc", joined)
+      self.assertIn("INVALID DXF FORMAT", joined)
+      self.assertIn("bad.dxf", joined)
+      self.assertNotIn("good.dxf", joined)
+
 
 if __name__ == "__main__":
   unittest.main()

@@ -202,3 +202,99 @@ class ConstraintRegister:
           f"{actual_str} | {e.expected} | {margin_str} | {e.evidence or '-'} |"
       )
     return "\n".join(lines)
+
+
+def _norm_register_status(raw: Any) -> str:
+  tok = str(raw or "").strip().upper()
+  if tok in ("PASS", "PASSED", "OK", "TRUE", "YES", "FEASIBLE", "COMPLIANT", "SATISFIED"):
+    return STATUS_PASS
+  if tok in ("FAIL", "FAILED", "FALSE", "NO", "INFEASIBLE", "VIOLATED", "NON-COMPLIANT", "NONCOMPLIANT"):
+    return STATUS_FAIL
+  return STATUS_UNVERIFIED
+
+
+def _is_hard_flag(item: dict[str, Any]) -> bool:
+  if "is_hard" in item:
+    return bool(item["is_hard"])
+  if "hard" in item:
+    return bool(item["hard"])
+  kind = str(item.get("type") or item.get("severity") or item.get("priority") or "").strip().lower()
+  if kind in ("hard", "critical", "safety", "mandatory", "g-gate", "gate"):
+    return True
+  if kind in ("soft", "objective", "preference"):
+    return False
+  return True  # Conservative default: treat untagged constraints as hard.
+
+
+def audit_constraint_register_json(raw_text: str) -> tuple[str, list[str]]:
+  """Audits a task-container Constraint Register JSON (strict or simple schema).
+
+  Returns:
+    Tuple `(summary_markdown, hard_issues)` where `hard_issues` lists any
+    hard constraint that is FAIL or UNVERIFIED (threatening PLE's G=1 gate).
+  """
+  text = (raw_text or "").strip()
+  if not text:
+    return ("", [])
+  try:
+    data = json.loads(text)
+  except json.JSONDecodeError as exc:
+    return (
+        f"Constraint Register (/tmp/veriforge_constraints.json) is INVALID JSON: {exc}",
+        [f"CONSTRAINT REGISTER ERROR: /tmp/veriforge_constraints.json is invalid JSON ({exc})."],
+    )
+
+  rows: list[dict[str, Any]] = []
+  if isinstance(data, dict) and isinstance(data.get("entries"), dict):
+    # Native ConstraintRegister.to_dict() schema
+    constraints_map = data.get("constraints") if isinstance(data.get("constraints"), dict) else {}
+    for cid, entry in data["entries"].items():
+      if isinstance(entry, dict):
+        merged = {**constraints_map.get(cid, {}), **entry}
+        merged.setdefault("constraint_id", cid)
+        rows.append(merged)
+  elif isinstance(data, dict) and isinstance(data.get("constraints"), list):
+    rows = [r for r in data["constraints"] if isinstance(r, dict)]
+  elif isinstance(data, list):
+    rows = [r for r in data if isinstance(r, dict)]
+  elif isinstance(data, dict):
+    for cid, entry in data.items():
+      if isinstance(entry, dict):
+        rows.append({"constraint_id": cid, **entry})
+
+  if not rows:
+    return ("", [])
+
+  hard_total = hard_pass = total_pass = 0
+  hard_issues: list[str] = []
+  lines = ["| ID | Constraint | Hard | Status | Actual | Expected | Evidence |", "|---|---|---|---|---|---|---|"]
+  for idx, r in enumerate(rows, start=1):
+    cid = str(r.get("constraint_id") or r.get("id") or r.get("name") or f"C{idx}")
+    label = str(r.get("label") or r.get("description") or cid)
+    is_hard = _is_hard_flag(r)
+    status = _norm_register_status(r.get("status") or r.get("result") or r.get("passed"))
+    actual = r.get("actual")
+    expected = r.get("expected") or r.get("target") or "-"
+    evidence = str(r.get("evidence") or r.get("source") or r.get("notes") or "-")
+    if status == STATUS_PASS:
+      total_pass += 1
+    if is_hard:
+      hard_total += 1
+      if status == STATUS_PASS:
+        hard_pass += 1
+      else:
+        hard_issues.append(
+            f"HARD CONSTRAINT {status} ({cid}: {label}) — expected {expected}, actual {actual}."
+        )
+    lines.append(
+        f"| {cid} | {label[:60]} | {'YES' if is_hard else 'no'} | {status} | "
+        f"{actual if actual is not None else '-'} | {expected} | {evidence[:80]} |"
+    )
+
+  g = 1 if hard_pass == hard_total else 0
+  p = total_pass / len(rows) if rows else 1.0
+  header = (
+      f"Constraint Register: G={g} | p={p:.1%} "
+      f"(hard {hard_pass}/{hard_total} pass, total {total_pass}/{len(rows)} pass)"
+  )
+  return ("\n".join([header] + lines[:40]), hard_issues)

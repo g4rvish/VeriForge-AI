@@ -43,8 +43,12 @@ import openai
 import taskbridge
 from veriforge.repair.budget import BashRepeatGuard, BudgetLimits, BudgetTracker, FileReadCache
 from veriforge.verification.file_probe import PROBE_SCRIPT, format_probe_summary, parse_probe_output
+from veriforge.verification.register import audit_constraint_register_json
 from veriforge.verification.semantic_checks import detect_optimization_expectations, validate_optimization_csv
 from veriforge.verification.reviewer import REVIEWER_SYSTEM, parse_review_response
+
+CONSTRAINT_REGISTER_PATH = "/tmp/veriforge_constraints.json"
+_REGISTER_SENTINEL = "__VERIFORGE_REGISTER__:"
 
 MODEL = os.environ.get("MODEL_NAME", "")
 # The model's highest reasoning level: max for Claude, GLM, GPT-6 and
@@ -1092,26 +1096,43 @@ class Agent:
       for csv_path in csv_files:
         try:
           raw_bytes = await self.session.read_file(csv_path)
-          with tempfile.NamedTemporaryFile(
-              mode="wb", suffix=".csv", delete=True
-          ) as tmp:
-            tmp.write(raw_bytes)
-            tmp.flush()
-            sem_issues = validate_optimization_csv(pathlib.Path(tmp.name), expectations)
-            # Replace temp filename with the real sandbox CSV path in diagnostics.
-            base_name = pathlib.Path(csv_path).name
-            tmp_name = pathlib.Path(tmp.name).name
-            probe.setdefault("issues", []).extend(
-                msg.replace(tmp_name, base_name) for msg in sem_issues
-            )
+          base_name = pathlib.Path(csv_path).name
+          with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_csv = pathlib.Path(tmp_dir) / base_name
+            tmp_csv.write_bytes(raw_bytes)
+            sem_issues = validate_optimization_csv(tmp_csv, expectations)
+            probe.setdefault("issues", []).extend(sem_issues)
         except Exception as exc:
           await self.session.log(
               f"veriforge semantic csv check skipped for {csv_path}: {str(exc)[:140]}"
           )
     return probe
 
+  async def read_constraint_register(self) -> tuple[str, list[str]]:
+    """Reads and audits `/tmp/veriforge_constraints.json` if present."""
+    import shlex
+    qpath = shlex.quote(CONSTRAINT_REGISTER_PATH)
+    cmd = (
+        f"if [ -f {qpath} ]; then "
+        f"printf '%s\\n' {shlex.quote(_REGISTER_SENTINEL)}; "
+        f"cat {qpath}; fi"
+    )
+    try:
+      res = await self.session.exec(cmd, timeout_sec=10)
+    except (taskbridge.TaskError, RuntimeError, ValueError):
+      return ("", [])
+    if int(res.get("exit_code", 1)) != 0:
+      return ("", [])
+    out = res.get("output") or ""
+    if _REGISTER_SENTINEL not in out:
+      return ("", [])
+    raw_json = out.split(_REGISTER_SENTINEL, 1)[1].strip()
+    if not raw_json:
+      return ("", [])
+    return audit_constraint_register_json(raw_json)
+
   async def run_independent_review(self, candidate_summary: str) -> tuple[str, str]:
-    """Runs deterministic file probe + fresh-context QA review.
+    """Runs deterministic file probe, register audit, and fresh-context QA review.
 
     Returns:
       Tuple `(verdict, feedback)` where `verdict` is one of
@@ -1120,31 +1141,42 @@ class Agent:
     is_post_repair = self.repair_pending_verification
     phase = "post_repair" if is_post_repair else "initial"
     probe = await self.probe_deliverables()
+    reg_summary, reg_issues = await self.read_constraint_register()
+    if reg_issues:
+      probe.setdefault("issues", []).extend(reg_issues)
     probe_issues = probe.get("issues") or []
     probe_summary = format_probe_summary(probe)
     await self.session.log(
         f"veriforge probe phase={phase} files={len(probe.get('files') or [])} "
-        f"issues={len(probe_issues)}"
+        f"issues={len(probe_issues)} register={'yes' if reg_summary else 'no'}"
     )
     # Deterministic hard-fail short-circuit: never let an LLM rubber-stamp broken/fake files!
     if probe_issues:
       lines = [
           f"=== VERIFORGE DETERMINISTIC FILE AUDIT FAILED (phase={phase}, round {self.repair_rounds_used}/{VERIFORGE_MAX_REPAIR_ROUNDS}) ===",
-          "Fix EVERY file/format/location error below using Python/write_file, re-run scripts to verify exit code 0, then summarize again:",
+          "Fix EVERY file/format/location/constraint error below using Python/write_file, re-run scripts to verify exit code 0, then summarize again:",
           probe_summary,
       ]
+      if reg_summary:
+        lines.append("")
+        lines.append(reg_summary)
       feedback = "\n".join(lines)
       self.last_verification_verdict = "FAIL"
       self.last_verification_details = feedback
       self.repair_pending_verification = False
       return ("FAIL", feedback)
+    register_block = (
+        f"\n\n=== CONSTRAINT REGISTER AUDIT ===\n{reg_summary}"
+        if reg_summary
+        else ""
+    )
     review_messages = [
         {"role": "system", "content": REVIEWER_SYSTEM},
         {
             "role": "user",
             "content": (
                 f"=== TASK INSTRUCTION ===\n{self.session.instruction}\n\n"
-                f"=== ON-DISK DELIVERABLE PROBE ===\n{probe_summary}\n\n"
+                f"=== ON-DISK DELIVERABLE PROBE ===\n{probe_summary}{register_block}\n\n"
                 f"=== WORKER FINAL SUMMARY ===\n{candidate_summary}\n\n"
                 "Check for missing deliverables, wrong units, unverified hard "
                 "constraints, missing source citations, or unsupported claims."
@@ -2036,6 +2068,12 @@ class Agent:
       return bool(cuts)
     if notes.finish == "length":
       text += "\n[the notes were cut off at the output limit]"
+    reg_summary, _ = await self.read_constraint_register()
+    persisted_block = (
+        f"\n\n=== PERSISTED CONSTRAINT REGISTER ({CONSTRAINT_REGISTER_PATH}) ===\n{reg_summary}"
+        if reg_summary
+        else ""
+    )
     self.messages = (
         self.messages[:2]
         + [{
@@ -2044,6 +2082,7 @@ class Agent:
                 "Your notes on the work so far (earlier "
                 "turns were removed to save context):\n"
                 + text
+                + persisted_block
             ),
         }]
         + self.messages[cut:]

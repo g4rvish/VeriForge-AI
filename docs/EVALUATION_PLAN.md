@@ -1,20 +1,24 @@
 # VeriForge AI — Evaluation Plan & Failure Analysis
 
-> **Note:** Official competition `artifacts/` are **not** generated yet. Never fabricate scores, logs, or artifacts. Every table row below must come strictly from real `eval/run.py` outputs (`results.json`).
+> **Note:** Official competition `artifacts/` are **not** generated yet. Never fabricate scores, logs, or artifacts. Every benchmark row below must come strictly from real `eval/run.py` outputs (`results.json`).
 
 ---
 
-## 1. Current Baseline Facts (Local Infrastructure Tests Only)
+## 1. Current Baseline Facts (Local Infrastructure & Trace Tests Only)
 
-- **Infrastructure status:** Verified working end-to-end (`kit build`, `uid 1000` read-only container, `kit check` `smoke` + `mcp`, Harbor grading, `file_probe.py` live execution).
-- **Local `qwen3-8k` benchmark score:** **`0.000`** (text-only 8B model cannot read engineering drawings or consistently generate valid OOXML/IFC files, even after deterministic feedback).
-- **Root causes fixed directly from traces:**
+- **Infrastructure status:** Verified working (`55/55` offline unit + integration + regression tests in `1.22 s`, `uid 1000` read-only container, `kit validate`, `kit build` at `115 MiB`, `kit check` `smoke` + `mcp`, Harbor grading, live `file_probe.py` execution).
+- **Local `qwen3:8b` smoke score:** **`0.000`** (text-only 8B model cannot read engineering drawings or consistently generate valid OOXML/IFC files, even after deterministic feedback).
+- **Root causes fixed directly from real traces & playground runs:**
   1. `v0.1 → v0.2` (`ab7dd87`): Added `veriforge/verification/file_probe.py` (magic-byte OOXML/ZIP/PDF checks, `py_compile`, 0-byte check, parent-dir misplaced-file detection) + explicit `write_file` / `{workdir}` rules in `SYSTEM` prompt.
-  2. `v0.2 → v0.3` (`b6d32df`): Added `.zip` member/integrity checks (`EMPTY ZIP`, `CORRUPT ZIP`) and `BashRepeatGuard` (stops 3× identical consecutive `bash` calls after observing a 14× `ls` loop).
+  2. `v0.2 → v0.3` (`b6d32df`): Added `.zip` member/integrity checks (`EMPTY ZIP`, `CORRUPT ZIP`) and `BashRepeatGuard` (stops identical consecutive `bash` spin loops after observing a 14× `ls` loop).
+  3. `58ddf02`: Enforced mandatory post-repair re-verification (never returns worker's unverified draft as `PASS` after budget stop, low time, or unparseable reviewer output).
+  4. `70b67ce` + `30af164`: Added domain-agnostic semantic optimization CSV validation (duplicate IDs, missing candidates, repeated labeled candidates, summary pseudo-rows, missing rejection reasons, infeasible/non-optimal selections).
+  5. `d4c8650`: Hardened `BashRepeatGuard` so failed or ineffective mutating commands never reset counters (SHA-256 workspace fingerprint) and varied inline `python3 -c` failure loops redirect to `write_file`.
+  6. Current HEAD: Fixed cross-platform `TemporaryDirectory` handling in `probe_deliverables()`, extended `file_probe.py` with `.json` / `.ifc` / `.dxf` checks, and wired `/tmp/veriforge_constraints.json` `G`-gate auditing into both `run_independent_review()` and `compact()` state survival.
 
 ---
 
-## 2. Next Priority: Frontier `google-cloud/<id>` Evaluation
+## 2. Official Evaluation & Submission Sequence (Target Deadline: Jan 5, 2027)
 
 ### Prerequisites
 - Approved access to `google/physical-engineerings-last-exam` with `HF_TOKEN` in `../ple/local.env` (never committed).
@@ -30,37 +34,41 @@
      --trials 1 --no-export \
      --env-file local.env
    ```
-2. **Apples-to-apples comparison** (baseline `f655ff0` vs. current `main` on identical model & task set):
+2. **Apples-to-apples ablation** (baseline `f655ff0` vs. current `main` on identical model & task set):
    - Use a temporary git worktree for `f655ff0` so `main` stays untouched.
-   - Compare **score**, **hard-constraint pass rate (`G`)**, **runtime**, **input/cached/output tokens**, and **estimated USD cost**.
+   - Compare **mean score**, **hard-constraint pass rate (`G=1`)**, **runtime**, **input/cached/output tokens**, and **estimated USD cost** (both axes of the Stage 2 Pareto frontier).
 3. **Model selection check** (test eligible models in `submission.yaml` before freezing):
-   - Efficient candidates: `google-cloud/gpt-oss-120b`, `google-cloud/gemma-4-26b`, `google-cloud/gemini-3.8-flash`
-   - Stronger multimodal candidates (for PNG/drawing-heavy tasks!): `google-cloud/gemini-4-hydrogen`, `google-cloud/gemini-3.1-pro-preview`, `google-cloud/claude-opus-5-5`
-   - Remember to adjust `COMPACT_AT_TOKENS` in `submission.yaml` to match the chosen model's context window.
-4. **Freeze `main` and generate official `artifacts/`** (only after harness edits are final — `manifest.json` hashes the exact harness files!):
+   - Cost-efficient candidates: `google-cloud/gpt-oss-120b`, `google-cloud/gemma-4-26b`, `google-cloud/gemini-3.8-flash`
+   - Stronger multimodal candidates (for drawing-heavy tasks): `google-cloud/gemini-4-hydrogen`, `google-cloud/gemini-3.1-pro-preview`, `google-cloud/claude-opus-5-5`
+   - Adjust `COMPACT_AT_TOKENS` in `submission.yaml` to match the chosen model's context window.
+   - Confirm Stage 2 minimum mean score floor (`≥ 0.138` required to qualify for the Pareto frontier).
+4. **Freeze `main`, run full 29-task dev set, validate & commit `artifacts/`** (`manifest.json` hashes the exact harness files — do NOT edit code afterward without re-running!):
    ```bash
    cd ~/projects/ple
    uv run python eval/run.py ../veriforge-ai --env-file local.env
    uv run python -m kit artifacts ../veriforge-ai
    uv run python -m kit check ../veriforge-ai
    ```
-   Confirm `kit check` ends with **`ready to submit`** before committing `artifacts/` and pushing to GitHub.
+   Verify:
+   - `kit check` ends with **`ready to submit`**.
+   - Every task folder under `artifacts/` is present, has no symlinks, and no file exceeds **95 MiB**.
+   - Commit with `git add -A && git commit`, push to GitHub, and paste the **exact 40-character `git rev-parse HEAD` SHA** at the top of the Kaggle Writeup.
 
 ---
 
 ## 3. Cost vs. Performance Tracking Template
 
-*(Fill strictly from `results.json` after real `google-cloud/<id>` runs — delete no prior failures!)*
+*(Fill strictly from `results.json` after real `google-cloud/<id>` runs — keep all prior failures!)*
 
 | Commit | Harness | Model (`google-cloud/<id>`) | Tasks Run | Mean Score | Hard Gate `G=1` Rate | Avg Runtime | Total Tokens (In / Cached / Out) | Est. Cost (USD) | Notes |
 |---|---|---|---|---|---|---|---|---|---|
 | `f655ff0` | Baseline (`custom-openai`) | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | Baseline reference |
-| *HEAD* | VeriForge AI v0.3+ | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | With file probe, loop guard, QA review |
+| *HEAD* | VeriForge AI (post-`f794932`) | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | *TBD* | Full deterministic probe, semantic CSV, hardened guard, register survival, post-repair QA |
 
 ---
 
-## 4. Open Engineering Improvements (for Team of 4)
-1. Wire `doc_intel/extractors.py` and `doc_intel/inventory.py` as a lightweight helper script dropped into `/tmp` inside the task container for multi-document tasks (PDF/XLSX/DOCX/revisions).
-2. Add optional `pint` / `pydantic` / `pypdf` / `openpyxl` to `requirements.txt` (verify build size remains small under `/opt/harness/venv`).
-3. Measure whether `file_probe.py` should also check `output/solution.py` execution or task-specific deliverable hints parsed from the instruction.
-4. Evaluate multimodal `google-cloud/` models on drawing-heavy tasks (`data-hall-mep-routing`, `wind-diaphragm-shear`, `roof-deck-design`).
+## 4. Remaining High-ROI Engineering Tasks (Before Freeze)
+1. Wire `doc_intel/extractors.py` and `doc_intel/inventory.py` as an optional lightweight `/tmp` helper dropped into multi-document task containers (PDF/XLSX/DOCX/revisions).
+2. Measure ablation impact of `VERIFORGE_ENABLE_REVIEW=1` vs `0` and `READ_CACHE_ENABLED=1` vs `0` on the **Pareto frontier** (score vs. USD/task).
+3. Test multimodal `google-cloud/` models on drawing-heavy tasks (`data-hall-mep-routing`, `wind-diaphragm-shear`, `roof-deck-design`).
+4. Confirm exact Kaggle Rules/Discussion wording if generating `artifacts/` on a cheaper/different model than the `model_api` declared in `submission.yaml`.
