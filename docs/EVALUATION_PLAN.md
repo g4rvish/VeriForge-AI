@@ -6,7 +6,7 @@
 
 ## 1. Current Baseline Facts (Local Infrastructure & Trace Tests Only)
 
-- **Infrastructure status:** Verified working on `feat/gemini-dev-backend` (`65/65` offline unit + integration + regression tests in `0.109 s`, `uid 1000` read-only container, `kit validate`, `kit build` at `115 MiB` / `plebench-serve:dc12558ffef19033`, `kit check` `smoke` + `mcp`, Harbor grading, live `file_probe.py` execution).
+- **Infrastructure status:** Verified working on `feat/gemini-dev-backend` (`82/82` offline unit + integration + regression tests in `0.403 s`, `uid 1000` read-only container, `kit validate`, `kit build` at `115 MiB` / `plebench-serve:dc12558ffef19033`, `kit check` `smoke` + `mcp`, Harbor grading, live `file_probe.py` execution).
 - **Local `qwen3:8b` smoke score:** **`0.000`** (text-only 8B model cannot read engineering drawings or consistently generate valid OOXML/IFC files, even after deterministic feedback).
 - **Root causes fixed directly from real traces & playground runs:**
   1. `v0.1 → v0.2` (`ab7dd87`): Added `veriforge/verification/file_probe.py` (magic-byte OOXML/ZIP/PDF checks, `py_compile`, 0-byte check, parent-dir misplaced-file detection) + explicit `write_file` / `{workdir}` rules in `SYSTEM` prompt.
@@ -15,7 +15,14 @@
   4. `70b67ce` + `30af164`: Added domain-agnostic semantic optimization CSV validation (duplicate IDs, missing candidates, repeated labeled candidates, summary pseudo-rows, missing rejection reasons, infeasible/non-optimal selections).
   5. `d4c8650`: Hardened `BashRepeatGuard` so failed or ineffective mutating commands never reset counters (SHA-256 workspace fingerprint) and varied inline `python3 -c` failure loops redirect to `write_file`.
   6. `9b5cf67`: Fixed cross-platform `TemporaryDirectory` handling in `probe_deliverables()`, extended `file_probe.py` with `.json` / `.ifc` / `.dxf` checks, and wired `/tmp/veriforge_constraints.json` `G`-gate auditing into both `run_independent_review()` and `compact()` state survival.
-  7. `feat/gemini-dev-backend` (local): Added alternative Gemini dev backend (synthetic only), preserved sanitized comparison traces in `docs/runs/`, flagged unrecognized/empty non-empty Constraint Register schemas explicitly, clarified exact JSON schema and workspace-scoped `read_file` rules in `SYSTEM`, and logged `run_independent_review()` latency & `reported_models`.
+  7. `fc4b90d` (local): Flagged unrecognized/empty Constraint Register schemas explicitly, clarified exact JSON schema and workspace-scoped `read_file` rules in `SYSTEM`, and logged `run_independent_review()` latency & `reported_models`.
+  8. `8e4cd96` (local): Blocked raw binary `cat`/`head`/`tail` reads & sanitized binary/garbled stdout; added explicit required-deliverable checking (short-circuits before LLM review so missing outputs never `PASS`); bounded reviewer context while preserving essential requirements.
+  9. Generic ZIP-content validation (local HEAD): Captures pre-task SHA-256 input baseline, checks explicitly required inner archive members from task instructions, and flags input-only / input-dominated repackaged archives (unless explicitly allowed by instructions). Zero hardcoded benchmark filenames.
+
+### Real PLE Local Pilot v1 vs. v2 (`heat-rejection-life-cycle-cost`, `qwen3-8k:latest`)
+
+- **Pilot v1 (`fc4b90d`, `docs/runs/2026-12-30-ollama-heat-rejection-pilot-v1.json`):** `score=0.000`, `110 s`, `4` requests, `24,836 in / 6,263 cached / 3,912 out`, `exit_code=1` (`kit artifacts` refused `empty`), GPU `max 87°C` / `6,168 MiB`. Failed because `cat *.docx` poisoned the 8K context, probe counted 40 input files (`issues=0`), and reviewer returned false `PASS`.
+- **Pilot v2 (`8e4cd96`, `docs/runs/2026-12-30-ollama-heat-rejection-pilot-v2.json`):** `score=0.000`, `251 s`, `14` requests, `60,309 in / 28,387 cached (47.1%) / 9,204 out`, `exit_code=0` (`kit artifacts` accepted `output/submission.zip`), GPU `max 87°C` / `6,168 MiB` (`THERMAL_ABORT=0`). All three new guards fired live (`binary read blocked`, `bash loop blocked`, `missing_req=1`), forcing the agent to write `dc02_extractor.py` and build a valid ZIP — revealing that `submission.zip` merely repackaged unchanged input files + helper script (addressed by generic SHA-256 ZIP-content validation).
 
 ### Controlled Synthetic Comparison (Commit `0bce9bf`, `docs/runs/`)
 

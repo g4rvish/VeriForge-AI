@@ -1,11 +1,9 @@
-"""Deterministic deliverable format, location, required-output, and binary-IO guards.
+"""Deterministic deliverable format, location, required-output, archive-content, and binary-IO guards.
 
-Built directly from VeriForge AI's empirical failure analyses on:
+Built directly from VeriForge AI's empirical failure analyses (zero benchmark-specific filenames):
 - `roof-deck-design` v0.1: plain text written to `/filesystem/deck_design.xlsx`
-- `heat-rejection-life-cycle-cost` pilot v1:
-  1. `cat specs/*.docx` dumped 20,000 chars of raw binary ZIP/OOXML bytes into context.
-  2. Probe counted 40 untouched input files as `issues=0` and missed missing `output/submission.zip`.
-  3. Unbounded ~27K-char reviewer prompt overwhelmed `qwen3-8k` into a false `PASS`.
+- `heat-rejection-life-cycle-cost` pilot v1: binary `cat` context poison, missed missing `output/submission.zip`, unbounded reviewer prompt
+- `heat-rejection-life-cycle-cost` pilot v2: valid `.zip` created by merely repackaging unchanged input files + helper script
 
 Pure Python stdlib; zero extra runtime dependencies.
 """
@@ -31,6 +29,9 @@ _ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _DELIV_EXT_RE = (
     r"\.(?:zip|xlsx|xlsm|xls|docx|doc|pptx|ppt|pdf|csv|tsv|json|ifc|dxf|py|md|txt|xml|html|png)"
 )
+_NON_ZIP_EXT_RE = (
+    r"\.(?:xlsx|xlsm|xls|docx|doc|pptx|ppt|pdf|csv|tsv|json|ifc|dxf|py|md|txt|xml|html|png)"
+)
 _PATH_TOKEN = rf"(?:`([^`\n]+{_DELIV_EXT_RE})`|((?:/|\./)?[A-Za-z0-9_./-]+{_DELIV_EXT_RE}))"
 
 # Only match explicit output/deliverable directives — never input reading references.
@@ -55,6 +56,34 @@ _REQUIRED_DELIV_PATTERNS = (
         rf"\b(?:produce|deliver)\s+(?:an?\s+|the\s+)?`?((?:/|\./)?[A-Za-z0-9_./-]*(?:output/[A-Za-z0-9_.-]+|submission\.zip))`?",
         re.IGNORECASE,
     ),
+)
+
+# Clauses that explicitly specify files required inside an archive/zip/package.
+_ARCHIVE_CLAUSE_RE = re.compile(
+    r"(?:(?:submission|output|final|deliverable)?\s*(?:archive|package|bundle|zip(?:\s+file)?)|[A-Za-z0-9_.-]+\.zip)"
+    r"(?:(?!\.(?:\s|$))[^\n;]){0,60}?"
+    r"\b(?:must\s+contain|should\s+contain|must\s+include|should\s+include|containing|including|contains|includes|required\s+members?|expected\s+members?)\b"
+    r"((?:(?!\.(?:\s|$))[^\n;]){0,360})",
+    re.IGNORECASE,
+)
+_ARCHIVE_MEMBER_TOKEN_RE = re.compile(
+    rf"`([A-Za-z0-9_./-]+{_NON_ZIP_EXT_RE})`|(?<![A-Za-z0-9_/.-])([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*{_NON_ZIP_EXT_RE})(?![A-Za-z0-9_.-])",
+    re.IGNORECASE,
+)
+
+# Explicit phrases allowing an archive to legitimately include/repackage input files.
+_ALLOW_INPUT_ARCHIVE_RE = re.compile(
+    r"\b(?:"
+    r"include\s+all\s+(?:project|input|source|original|existing)\s+files"
+    r"|bundle\s+(?:all\s+)?(?:the\s+)?(?:project|input|source|original)\s+files"
+    r"|repackage\s+(?:the\s+)?(?:project|input|source|original)"
+    r"|backup\s+of\s+(?:the\s+)?(?:project|workspace|inputs|source)"
+    r"|copy\s+of\s+(?:the\s+)?(?:source|input|project)\s+files"
+    r"|archive\s+(?:the\s+)?entire\s+(?:project|workspace|directory|folder)"
+    r"|zip\s+(?:the\s+)?(?:entire\s+)?(?:project|input|source)\s+(?:directory|folder|files)"
+    r"|preserve\s+(?:all\s+)?(?:original|input)\s+files\s+in(?:side)?\s+(?:the\s+)?(?:zip|archive|package)"
+    r")\b",
+    re.IGNORECASE,
 )
 
 _BINARY_MAGIC_PREFIXES = (
@@ -86,7 +115,6 @@ def guard_binary_bash_command(command: str) -> str | None:
     tokens = seg.strip().split()
     if not tokens:
       continue
-    # Skip leading KEY=VAL environment assignments.
     idx = 0
     while idx < len(tokens) and _ENV_ASSIGN_RE.match(tokens[idx]):
       idx += 1
@@ -113,10 +141,7 @@ def guard_binary_bash_command(command: str) -> str | None:
 
 
 def sanitize_binary_output(output: str) -> tuple[str, bool]:
-  """Detects raw binary/garbled stdout before it can poison the model context.
-
-  Returns `(text, was_sanitized)`. Clean UTF-8 text passes through untouched.
-  """
+  """Detects raw binary/garbled stdout before it can poison the model context."""
   if not output:
     return (output, False)
   sample = output[:4000]
@@ -125,7 +150,6 @@ def sanitize_binary_output(output: str) -> tuple[str, bool]:
   n_nul = sample.count("\x00")
   n_repl = sample.count("\ufffd")
   n_ctrl = sum(1 for ch in sample if ord(ch) < 32 and ch not in ("\t", "\n", "\r"))
-  # Also detect OOXML/ZIP headers that survived UTF-8 errors="replace".
   looks_zip_ooxml = (
       sample.startswith("PK")
       and ("[Content_Types].xml" in sample or "word/" in sample or "xl/" in sample or "ppt/" in sample)
@@ -155,16 +179,12 @@ def sanitize_binary_output(output: str) -> tuple[str, bool]:
 
 
 def extract_required_deliverables(instruction: str) -> list[str]:
-  """Extracts only explicitly required output paths from the task instruction.
-
-  Avoids matching input references such as `read task.md` or `under specs/`.
-  """
+  """Extracts only explicitly required output paths from the task instruction."""
   if not instruction:
     return []
   raw_found: list[str] = []
   for pat in _REQUIRED_DELIV_PATTERNS:
     for m in pat.finditer(instruction):
-      # Take the first non-empty capture group.
       cand = next((g for g in m.groups() if g), "").strip().rstrip(".,;:")
       if not cand:
         continue
@@ -176,7 +196,6 @@ def extract_required_deliverables(instruction: str) -> list[str]:
         continue
       raw_found.append(cand)
 
-  # Deduplicate; drop a relative suffix if an absolute path ending with it exists.
   unique: list[str] = []
   for p in raw_found:
     if p not in unique:
@@ -190,14 +209,103 @@ def extract_required_deliverables(instruction: str) -> list[str]:
   return final
 
 
+def allow_input_only_archive(instruction: str) -> bool:
+  """Returns True when the instruction explicitly asks to bundle/repackage inputs."""
+  return bool(instruction and _ALLOW_INPUT_ARCHIVE_RE.search(instruction))
+
+
+def extract_required_archive_members(instruction: str) -> list[str]:
+  """Extracts explicitly required inner file names/paths inside deliverable archives.
+
+  Domain-agnostic: parses only explicit `archive/zip must contain/include ...`
+  clauses and ignores wildcards, URLs, and absolute host paths.
+  """
+  if not instruction:
+    return []
+  found: list[str] = []
+  for clause_m in _ARCHIVE_CLAUSE_RE.finditer(instruction):
+    clause = clause_m.group(1) or ""
+    # Stop at the next obvious sentence/clause pivot such as "not ..." or "excluding ...".
+    clause = re.split(r"\b(?:exclude|excluding|without|do not include|except)\b", clause, maxsplit=1, flags=re.IGNORECASE)[0]
+    for tok_m in _ARCHIVE_MEMBER_TOKEN_RE.finditer(clause):
+      cand = (tok_m.group(1) or tok_m.group(2) or "").strip().lstrip("./").rstrip(".,;:")
+      if not cand or cand.startswith("/"):
+        continue
+      if any(bad in cand for bad in ("<", ">", "*", "{", "}", "...", "http:")):
+        continue
+      # Ignore generic references to the archive itself or task instruction file.
+      if cand.lower() in ("task.md", "readme.md"):
+        continue
+      if cand not in found:
+        found.append(cand)
+  return found
+
+
+# Captures SHA-256 hashes of pre-existing workspace input files (up to 50 MB each, max 1000 unique).
+BASELINE_SCRIPT = r"""
+import hashlib, json, os, pathlib, sys
+
+workdir = pathlib.Path(sys.argv[1]).resolve()
+max_bytes = 50 * 1024 * 1024
+hashes = set()
+if workdir.exists():
+    for root, dirs, files in os.walk(workdir):
+        dirs[:] = [d for d in sorted(dirs) if d not in (".git", "__pycache__", ".venv", "output")]
+        for fn in sorted(files):
+            fp = pathlib.Path(root) / fn
+            try:
+                st = fp.stat()
+                if st.st_size == 0 or st.st_size > max_bytes:
+                    continue
+                h = hashlib.sha256()
+                with fp.open("rb") as fh:
+                    while True:
+                        chunk = fh.read(65536)
+                        if not chunk:
+                            break
+                        h.update(chunk)
+                hashes.add(h.hexdigest())
+                if len(hashes) >= 1000:
+                    break
+            except OSError:
+                continue
+        if len(hashes) >= 1000:
+            break
+print(json.dumps(sorted(hashes)))
+"""
+
+
+def parse_baseline_hashes(raw_output: str) -> list[str]:
+  """Parses JSON list of SHA-256 hex digests emitted by `BASELINE_SCRIPT`."""
+  text = (raw_output or "").strip()
+  if not text:
+    return []
+  for candidate in (text, text[text.find("[") :] if "[" in text else ""):
+    if not candidate:
+      continue
+    try:
+      data = json.loads(candidate)
+      if isinstance(data, list):
+        return [str(x) for x in data if isinstance(x, str) and len(x) == 64]
+    except json.JSONDecodeError:
+      continue
+  return []
+
+
 # Pure-stdlib Python probe run inside the task container.
 # argv[1]: workdir path
 # argv[2] (optional): JSON list of explicitly required deliverable paths
+# argv[3] (optional): JSON object {"required_members": [...], "allow_input_only": bool, "baseline_hashes": [...]}
 PROBE_SCRIPT = r"""
-import json, os, pathlib, sys, zipfile
+import hashlib, json, os, pathlib, sys, zipfile
 
 workdir = pathlib.Path(sys.argv[1]).resolve()
 required_raw = json.loads(sys.argv[2]) if len(sys.argv) > 2 else []
+archive_spec = json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}
+req_members = [str(m).strip().lstrip("./") for m in (archive_spec.get("required_members") or []) if str(m).strip()]
+allow_input_only = bool(archive_spec.get("allow_input_only", False))
+baseline_hashes = set(str(h) for h in (archive_spec.get("baseline_hashes") or []))
+
 results = {
     "workdir": str(workdir),
     "files": [],
@@ -207,6 +315,66 @@ results = {
     "issues": [],
 }
 seen_paths = set()
+
+def _is_junk_member(name: str) -> bool:
+    norm = name.replace("\\", "/")
+    parts = norm.split("/")
+    if any(p in ("__pycache__", ".git") for p in parts):
+        return True
+    base = parts[-1].lower()
+    return base.endswith(".pyc") or base == ".ds_store"
+
+def _check_zip_contents(zf: zipfile.ZipFile, p: pathlib.Path, is_required: bool):
+    file_infos = [info for info in zf.infolist() if not info.is_dir()]
+    if not file_infos:
+        results["issues"].append(f"EMPTY ZIP archive (0 members): {p}")
+        return
+    names_norm = [info.filename.replace("\\", "/").lstrip("./") for info in file_infos]
+    basenames_low = {n.rsplit("/", 1)[-1].lower() for n in names_norm}
+    names_low = {n.lower() for n in names_norm}
+
+    # Check explicitly required inner members (exact path or basename match).
+    if is_required and req_members:
+        for mem in req_members:
+            mem_norm = mem.replace("\\", "/").lstrip("./").lower()
+            mem_base = mem_norm.rsplit("/", 1)[-1]
+            if mem_norm not in names_low and mem_base not in basenames_low:
+                results["issues"].append(f"MISSING REQUIRED ARCHIVE MEMBER in {p}: {mem}")
+
+    # Detect archives that merely repackage unchanged input files (unless allowed by instructions).
+    if baseline_hashes and not allow_input_only:
+        n_unchanged = 0
+        n_new = 0
+        max_hash_bytes = 50 * 1024 * 1024
+        for info in file_infos:
+            if _is_junk_member(info.filename):
+                continue
+            if info.file_size > max_hash_bytes:
+                n_new += 1
+                continue
+            try:
+                h = hashlib.sha256()
+                with zf.open(info) as fh:
+                    while True:
+                        chunk = fh.read(65536)
+                        if not chunk:
+                            break
+                        h.update(chunk)
+                if h.hexdigest() in baseline_hashes:
+                    n_unchanged += 1
+                else:
+                    n_new += 1
+            except Exception:
+                n_new += 1
+        total = n_unchanged + n_new
+        if total > 0 and n_unchanged > 0 and n_new == 0:
+            results["issues"].append(
+                f"REPACKAGED INPUT-ONLY ARCHIVE: {p} contains only {n_unchanged} unchanged input file(s) and zero newly created/modified deliverables."
+            )
+        elif n_unchanged >= 5 and total > 0 and (n_unchanged / total) >= 0.85:
+            results["issues"].append(
+                f"REPACKAGED INPUT-DOMINATED ARCHIVE: {p} has {n_unchanged}/{total} unchanged input file(s) ({n_new} new/modified); package only required deliverables unless the task explicitly asks to include input files."
+            )
 
 def check_file(p: pathlib.Path, misplaced: bool = False, is_required: bool = False):
     key = str(p)
@@ -255,12 +423,11 @@ def check_file(p: pathlib.Path, misplaced: bool = False, is_required: bool = Fal
     elif ext == ".zip":
         try:
             with zipfile.ZipFile(p) as zf:
-                names = zf.namelist()
-                if not names:
-                    results["issues"].append(f"EMPTY ZIP archive (0 members): {p}")
                 bad = zf.testzip()
                 if bad:
                     results["issues"].append(f"CORRUPT ZIP archive: {p} (bad member {bad})")
+                else:
+                    _check_zip_contents(zf, p, is_required=is_required)
         except Exception as exc:
             results["issues"].append(f"INVALID ZIP archive: {p} ({exc})")
     elif ext == ".py":

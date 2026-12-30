@@ -72,7 +72,9 @@ Rather than guessing what fails on PLE, we built an isolated local Docker playgr
 | Playground run: valid CSV passed binary check while duplicating `Selected`, omitting candidates, and skipping rejection reasons | Binary validity does not guarantee table semantics | Added domain-agnostic `semantic_checks.py` + repeated-labeled-candidate & pseudo-row checks | `70b67ce`, `30af164` |
 | Playground run: 11 varied inline `python3 -c` failures reset loop guard | Guard reset on any mutating keyword even when exit code ≠ 0 | SHA-256 workspace-fingerprint reset check + skeleton guard blocking complex inline `python3 -c` retries | `d4c8650` |
 | Cross-platform test & CAD/register audit | Windows `NamedTemporaryFile` lock error; register not surviving compaction; no `.json`/`.ifc`/`.dxf` check | Fixed `TemporaryDirectory` CSV staging; added `.json`/`.ifc`/`.dxf` header probes; wired `/tmp/veriforge_constraints.json` into review + `compact()` | `9b5cf67` |
-| Controlled Gemini vs. Ollama synthetic trace (`0bce9bf`) | Custom wrapper keys in `/tmp/veriforge_constraints.json` silently returned `register=no`; `read_file /tmp/...` wasted a call; `run_independent_review()` bypassed `call_latencies_ms` | Explicit malformed/unrecognized register errors, exact JSON schema + workspace-scoped `read_file` prompt rules, and latency/`reported_models` logging in `run_independent_review()` | *`feat/gemini-dev-backend`* |
+| Controlled Gemini vs. Ollama synthetic trace (`0bce9bf`) | Custom wrapper keys in `/tmp/veriforge_constraints.json` silently returned `register=no`; `read_file /tmp/...` wasted a call; `run_independent_review()` bypassed `call_latencies_ms` | Explicit malformed/unrecognized register errors, exact JSON schema + workspace-scoped `read_file` prompt rules, and latency/`reported_models` logging in `run_independent_review()` | `fc4b90d` |
+| `heat-rejection-life-cycle-cost` pilot v1 (`qwen3-8k`) | `cat *.docx` dumped 20K binary chars into 8K context; probe counted 40 input files (`issues=0`) and missed missing `output/submission.zip`; bloated reviewer gave false `PASS` | Binary command & stdout sanitizer, explicit required-deliverable hard-fail check, and bounded reviewer context | `8e4cd96` |
+| `heat-rejection-life-cycle-cost` pilot v2 (`qwen3-8k`) | Valid `.zip` merely repackaged unchanged input files + helper script | Pre-task SHA-256 input baseline, explicit required archive member check, and input-only/input-dominated archive detection (honoring explicit opt-in) | *`feat/gemini-dev-backend`* |
 
 ---
 
@@ -91,7 +93,7 @@ To stay competitive on the Stage 2 Pareto frontier:
 ## 7. Validation & Experimental Results
 
 ### Infrastructure Validation (All Verified)
-- **Offline suite (`tests/`):** `65/65` unit, integration, and regression tests pass in `0.109 s`.
+- **Offline suite (`tests/`):** `82/82` unit, integration, and regression tests pass in `0.403 s`.
 - **Container & kit checks:** `kit validate` PASS (`google-cloud/gpt-oss-120b; egress none`), `kit build` PASS (`115 MiB`, `26 s`, `plebench-serve:dc12558ffef19033`), `uid 1000` read-only container PASS, and live `kit check` (`listen` 3 s, `smoke` 84 s, `mcp` 131 s) PASS.
 - **Live probe execution:** Confirmed `file_probe.py` ran inside the production container during `roof-deck-design` v0.2.
 
@@ -113,6 +115,11 @@ On commit `0bce9bf` with identical prompt, hardened Docker sandbox (`python:3.12
 |---|---|---|---|---|---|
 | Gemini (`gemini-3.5-flash`) | `PASS` / `[]` | `473.86 s` (`285.73 s` stall on call 5) | `11` / `9` | `43,689 / 2,683 / 2,758` | Custom schema (`register=no`) / Yes |
 | Ollama (`qwen3-8k:latest`) | `PASS` / `[]` | `163.30 s` | `6` / `2` | `7,777 / 5,134 / 6,588` | Not created (`register=no`) / No |
+
+### Local Real-Task Pilot v1 vs. v2 (`heat-rejection-life-cycle-cost`, `qwen3-8k:latest`)
+
+- **v1 (`fc4b90d`):** `0.000`, `110 s`, `4` requests, `24,836 / 6,263 / 3,912` tokens, `kit artifacts` refused (`empty` — missing `output/submission.zip`).
+- **v2 (`8e4cd96`):** `0.000`, `251 s`, `14` requests, `60,309 / 28,387 / 9,204` tokens (`47.1%` cache hit), `kit artifacts` accepted (`output/submission.zip`). Binary guard, loop guard, and missing-deliverable gate all fired live; remaining `0.000` reflects 8B text-only model limits (repackaged inputs without engineering outputs), motivating generic SHA-256 ZIP-content validation.
 
 **Official Dev-Set Evaluation (`google-cloud/<id>`, 29 tasks):**  
 `[INSERT REAL METRICS FROM artifacts/ AND eval/run.py results.json — Mean Score, Hard-Gate G=1 Pass Rate, Mean Cost (USD/task), Avg Runtime, and Baseline f655ff0 vs. VeriForge AI Ablation Table. Never fabricate or estimate.]`

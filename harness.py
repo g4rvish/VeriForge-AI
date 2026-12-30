@@ -44,11 +44,15 @@ import taskbridge
 from veriforge.repair.backends import classify_api_error, parse_retry_after_sec
 from veriforge.repair.budget import BashRepeatGuard, BudgetLimits, BudgetTracker, FileReadCache
 from veriforge.verification.file_probe import (
+    BASELINE_SCRIPT,
     PROBE_SCRIPT,
+    allow_input_only_archive,
     build_reviewer_user_prompt,
+    extract_required_archive_members,
     extract_required_deliverables,
     format_probe_summary,
     guard_binary_bash_command,
+    parse_baseline_hashes,
     parse_probe_output,
     sanitize_binary_output,
 )
@@ -886,6 +890,7 @@ class Agent:
     self.last_verification_details = ""
     self.reported_models: list[str] = []
     self.call_latencies_ms: list[float] = []
+    self._input_baseline_hashes: list[str] | None = None
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -894,6 +899,7 @@ class Agent:
       The final summary message produced by the agent.
     """
     mcp = await self.connect_mcp()
+    await self.capture_input_baseline()
     left = self.session.time_left()
     # time kept for the final summary: FINISH_MARGIN_SEC, or a quarter of a
     # short task's time
@@ -1081,15 +1087,37 @@ class Agent:
     lines.append(text or "(empty)")
     return "\n".join(lines)
 
+  async def capture_input_baseline(self) -> None:
+    """Records SHA-256 hashes of pre-existing workspace files once per task."""
+    import shlex
+    if self._input_baseline_hashes is not None:
+      return
+    cmd = f"python3 -c {shlex.quote(BASELINE_SCRIPT)} {shlex.quote(self.session.workdir)}"
+    try:
+      res = await self.session.exec(cmd, timeout_sec=30)
+      if int(res.get("exit_code", 1)) == 0:
+        self._input_baseline_hashes = parse_baseline_hashes(res.get("output") or "")
+      else:
+        self._input_baseline_hashes = []
+    except (taskbridge.TaskError, RuntimeError, ValueError):
+      self._input_baseline_hashes = []
+
   async def probe_deliverables(self) -> dict[str, Any]:
     """Runs deterministic binary/path checks plus task-aware semantic CSV checks."""
     import pathlib
     import shlex
     import tempfile
     required_paths = extract_required_deliverables(self.session.instruction)
+    archive_spec = {
+        "required_members": extract_required_archive_members(self.session.instruction),
+        "allow_input_only": allow_input_only_archive(self.session.instruction),
+        "baseline_hashes": self._input_baseline_hashes or [],
+    }
     cmd = (
         f"python3 -c {shlex.quote(PROBE_SCRIPT)} "
-        f"{shlex.quote(self.session.workdir)} {shlex.quote(json.dumps(required_paths))}"
+        f"{shlex.quote(self.session.workdir)} "
+        f"{shlex.quote(json.dumps(required_paths))} "
+        f"{shlex.quote(json.dumps(archive_spec))}"
     )
     try:
       res = await self.session.exec(cmd, timeout_sec=30)

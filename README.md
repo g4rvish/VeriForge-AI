@@ -4,7 +4,7 @@
 
 > [!IMPORTANT]
 > **Status: Code Hardened & Locally Tested — Official `google-cloud/<id>` Run & `artifacts/` Pending**
-> - **Offline & container verification:** **PASS** (`65/65` unit + integration + regression tests passing in `0.109 s`, `uid 1000` read-only Docker bundle `115 MiB` / `plebench-serve:dc12558ffef19033`, live `kit validate`, `kit build`, `kit check` smoke + MCP, and live in-container `file_probe.py` execution).
+> - **Offline & container verification:** **PASS** (`82/82` unit + integration + regression tests passing in `0.403 s`, `uid 1000` read-only Docker bundle `115 MiB`, live `kit validate`, `kit build`, `kit check` smoke + MCP, and live in-container `file_probe.py` execution).
 > - **Local smoke benchmark (`qwen3:8b`, text-only, 8 GB VRAM):** **`0.000`** across measured runs (used strictly to uncover and fix harness failure modes — up to **87.5%** prompt cache hit rate observed).
 > - **Official competition `artifacts/`:** **Not generated yet.** Before submitting to Kaggle, run `eval/run.py` on an eligible `google-cloud/<id>` model from a frozen commit, validate with `kit artifacts` and `kit check`, and commit `artifacts/` with its matching `manifest.json`. No benchmark scores or artifacts have been fabricated.
 
@@ -79,7 +79,7 @@ VeriForge-AI/
 │   ├── planning/               # schemas.py, planner.py (Kahn topo-sort), calc_tools.py
 │   ├── verification/           # register.py (G-gate + JSON audit), checks.py, file_probe.py, semantic_checks.py, reviewer.py
 │   └── repair/                 # snapshot.py, controller.py, budget.py (BudgetTracker, FileReadCache, BashRepeatGuard)
-├── tests/                      # 65 offline unit + integration + regression tests (zero API cost)
+├── tests/                      # 82 offline unit + integration + regression tests (zero API cost)
 ├── docs/
 │   ├── EVALUATION_PLAN.md      # Official benchmark protocol & failure analysis
 │   └── KAGGLE_WRITEUP.md       # <=2,000-word Kaggle competition writeup draft
@@ -95,7 +95,7 @@ VeriForge-AI/
 
 | Check | Result | Detail |
 |---|---|---|
-| Offline unit + integration + regression tests (`tests/`) | **PASS** | `65/65` tests passing in `0.109 s` (covers `file_probe`, semantic CSV, `BashRepeatGuard`, `ConstraintRegister` schema & compaction survival, reviewer latency telemetry, post-repair verification, Gemini backend, `playground.py`) |
+| Offline unit + integration + regression tests (`tests/`) | **PASS** | `82/82` tests passing in `0.403 s` (adds binary-read/stdout guard, required deliverable enforcement, bounded reviewer context, generic ZIP-content & repackaged-input detection) |
 | Production container test (`uid 1000`, `--read-only`) | **PASS** | Real `openai==3.26.1` + `websockets==15.0.1` (`28/28` pre-v0.3 suite) |
 | `kit validate` | **PASS** | `ok: veriforge-ai, google-cloud/gpt-oss-120b; egress none` |
 | `kit build` | **PASS** | `bundle 115 MiB`, `26 s` (`plebench-serve:dc12558ffef19033`; 0 extra dependency bloat) |
@@ -135,6 +135,21 @@ Exact same commit (`0bce9bf`), prompt, Docker sandbox (`python:3.12-slim`, `--ne
 | Constraint register / `verify.py` | Wrote custom schema (`register=no` → now flagged) / Yes | Not created (`register=no`) / No |
 | Final-text vs disk CSV fidelity | Exact match | Minor mismatch (`D` shown as `No` in text, blank on disk) |
 
+### D. Real PLE Local Pilot — Before vs. After Trace-Backed Fixes (`heat-rejection-life-cycle-cost`, `qwen3-8k:latest`)
+
+Sanitized summaries only in [`docs/runs/`](docs/runs/) (no generated ZIP archives or restricted task inputs committed):
+
+| Metric | Pilot v1 (`fc4b90d`) | Pilot v2 (`8e4cd96`) |
+|---|---|---|
+| Official Score | `0.000` | `0.000` |
+| `exit_code` / `kit artifacts` | `1` — **REFUSED** (`empty`) | **`0` — Accepted** (`output/submission.zip`) |
+| Task runtime / Requests | `110 s` / `4` | `251 s` / `14` |
+| Tokens (in / cached / out) | `24,836` / `6,263` (`25.2%`) / `3,912` | `60,309` / `28,387` (`47.1%`) / `9,204` |
+| Binary `cat *.docx` context poison | Poisoned 8K context | **Blocked live** → wrote `dc02_extractor.py` |
+| Loop guard / missing-ZIP gate | Neither fired | **Both fired live** → agent created `output/submission.zip` |
+| Verifier failure reason | Missing `output/submission.zip` | Missing inner engineering deliverables (ZIP only repackaged inputs + helper) → addressed by generic SHA-256 ZIP-content validator |
+| GPU temp (max) / VRAM (max) | `87°C` / `6,168 MiB` | `87°C` / `6,168 MiB` (`THERMAL_ABORT=0`) |
+
 > **Data-use & submission boundary:** Do **not** send restricted `google/physical-engineerings-last-exam` dev tasks to free-tier Gemini until data-use permissions are confirmed. Official `submission.yaml` remains pinned to `google-cloud/gpt-oss-120b`.
 
 ---
@@ -142,7 +157,7 @@ Exact same commit (`0bce9bf`), prompt, Docker sandbox (`python:3.12-slim`, `--ne
 ## Quick Start (Offline, Zero API Cost)
 
 ```bash
-# 1. Run all 65 unit + integration + regression tests
+# 1. Run all 82 unit + integration + regression tests
 python3 -m unittest discover -s tests -v
 
 # 2. Validate submission.yaml without Docker
