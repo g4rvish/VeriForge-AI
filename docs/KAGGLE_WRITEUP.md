@@ -74,7 +74,8 @@ Rather than guessing what fails on PLE, we built an isolated local Docker playgr
 | Cross-platform test & CAD/register audit | Windows `NamedTemporaryFile` lock error; register not surviving compaction; no `.json`/`.ifc`/`.dxf` check | Fixed `TemporaryDirectory` CSV staging; added `.json`/`.ifc`/`.dxf` header probes; wired `/tmp/veriforge_constraints.json` into review + `compact()` | `9b5cf67` |
 | Controlled Gemini vs. Ollama synthetic trace (`0bce9bf`) | Custom wrapper keys in `/tmp/veriforge_constraints.json` silently returned `register=no`; `read_file /tmp/...` wasted a call; `run_independent_review()` bypassed `call_latencies_ms` | Explicit malformed/unrecognized register errors, exact JSON schema + workspace-scoped `read_file` prompt rules, and latency/`reported_models` logging in `run_independent_review()` | `fc4b90d` |
 | `heat-rejection-life-cycle-cost` pilot v1 (`qwen3-8k`) | `cat *.docx` dumped 20K binary chars into 8K context; probe counted 40 input files (`issues=0`) and missed missing `output/submission.zip`; bloated reviewer gave false `PASS` | Binary command & stdout sanitizer, explicit required-deliverable hard-fail check, and bounded reviewer context | `8e4cd96` |
-| `heat-rejection-life-cycle-cost` pilot v2 (`qwen3-8k`) | Valid `.zip` merely repackaged unchanged input files + helper script | Pre-task SHA-256 input baseline, explicit required archive member check, and input-only/input-dominated archive detection (honoring explicit opt-in) | *`feat/gemini-dev-backend`* |
+| `heat-rejection-life-cycle-cost` pilot v2 (`qwen3-8k`) | Valid `.zip` merely repackaged unchanged input files + helper script | Pre-task SHA-256 input baseline, explicit required archive member check, and input-only/input-dominated archive detection (honoring explicit opt-in) | `e39b1e5` |
+| `cooling-water-flush-plan` (`ministral3-8k`) | HTTP `400` on `reasoning_effort` for non-thinking model; required archive members listed in bullet/table blocks; 12 recreated input-named files bypassed SHA-256 unchanged check | Fixed `drop_effort()` (`65665a0`), parsed subsequent bullet/table blocks for archive members, and surfaced reused input basenames as non-blocking warnings | *`feat/gemini-dev-backend`* |
 
 ---
 
@@ -93,7 +94,7 @@ To stay competitive on the Stage 2 Pareto frontier:
 ## 7. Validation & Experimental Results
 
 ### Infrastructure Validation (All Verified)
-- **Offline suite (`tests/`):** `82/82` unit, integration, and regression tests pass in `0.403 s`.
+- **Offline suite (`tests/`):** `86/86` unit, integration, and regression tests pass in `0.491 s`.
 - **Container & kit checks:** `kit validate` PASS (`google-cloud/gpt-oss-120b; egress none`), `kit build` PASS (`115 MiB`, `26 s`, `plebench-serve:dc12558ffef19033`), `uid 1000` read-only container PASS, and live `kit check` (`listen` 3 s, `smoke` 84 s, `mcp` 131 s) PASS.
 - **Live probe execution:** Confirmed `file_probe.py` ran inside the production container during `roof-deck-design` v0.2.
 

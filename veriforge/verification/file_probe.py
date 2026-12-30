@@ -214,30 +214,137 @@ def allow_input_only_archive(instruction: str) -> bool:
   return bool(instruction and _ALLOW_INPUT_ARCHIVE_RE.search(instruction))
 
 
+_ARCHIVE_BLOCK_INTRO_RE = re.compile(
+    r"(?:(?:submission|output|final|deliverable)?\s*(?:archive|package|bundle|zip(?:\s+file)?)|[A-Za-z0-9_.-]+\.zip)"
+    r"[^\n]{0,100}?"
+    r"\b(?:must\s+contain|should\s+contain|must\s+include|should\s+include|containing|contains|includes|required\s+(?:files|members)|expected\s+(?:files|members))\b"
+    r"[^\n]{0,80}?(?:below|following|\btable\b|\blist\b|:\s*$)",
+    re.IGNORECASE,
+)
+_BULLET_LINE_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
+_TABLE_SEP_RE = re.compile(r"^\s*\|?[\s:-]+\|(?:[\s:-]+\|?)+\s*$")
+_HEADING_RE = re.compile(r"^\s*#{1,6}\s+")
+
+
+def _clean_member_token(raw: str) -> str | None:
+  cand = raw.strip().lstrip("./").rstrip(".,;:")
+  if not cand or cand.startswith("/"):
+    return None
+  if any(bad in cand for bad in ("<", ">", "*", "{", "}", "...", "http:", "https:")):
+    return None
+  if cand.lower() in ("task.md", "readme.md"):
+    return None
+  if not re.search(rf"{_NON_ZIP_EXT_RE}$", cand, re.IGNORECASE):
+    return None
+  return cand
+
+
+def _extract_tokens_from_text(text: str, found: list[str]) -> None:
+  for tok_m in _ARCHIVE_MEMBER_TOKEN_RE.finditer(text):
+    cand = _clean_member_token(tok_m.group(1) or tok_m.group(2) or "")
+    if cand and cand not in found:
+      found.append(cand)
+
+
+def _extract_from_following_block(lines: list[str], start_idx: int, found: list[str]) -> None:
+  """Scans bullet lists or Markdown tables following an archive directive line."""
+  in_list = False
+  in_table = False
+  table_col = 0
+  saw_table_header = False
+  gap_lines = 0
+
+  for line in lines[start_idx:]:
+    stripped = line.strip()
+    if _HEADING_RE.match(line):
+      if in_list or in_table:
+        break
+      # Stop if a new section starts before any list/table appeared.
+      break
+    if not stripped:
+      if in_list or in_table:
+        break
+      gap_lines += 1
+      if gap_lines > 2:
+        break
+      continue
+
+    if stripped.startswith("|") and stripped.count("|") >= 2:
+      if _TABLE_SEP_RE.match(line):
+        in_table = True
+        continue
+      cells = [c.strip() for c in stripped.strip("|").split("|")]
+      if not in_table and not saw_table_header:
+        # Detect path/file column from header row if present.
+        saw_table_header = True
+        for ci, cell in enumerate(cells):
+          if re.search(r"\b(?:file|filename|member|path|deliverable|artifact|name)\b", cell, re.IGNORECASE):
+            table_col = ci
+            break
+        # If header cells themselves look like filenames (no header row), parse them.
+        if re.search(rf"{_NON_ZIP_EXT_RE}\b", cells[0], re.IGNORECASE):
+          in_table = True
+          _extract_tokens_from_text(cells[0], found)
+        continue
+      in_table = True
+      col_idx = table_col if table_col < len(cells) else 0
+      # Extract only from the designated filename/path column (avoid prose inputs).
+      _extract_tokens_from_text(cells[col_idx], found)
+      continue
+
+    bullet_m = _BULLET_LINE_RE.match(line)
+    if bullet_m:
+      if in_table:
+        break
+      in_list = True
+      body = bullet_m.group(1)
+      # Prefer the leading filename/token before any dash/colon description if present.
+      head = re.split(r"\s+[—–-]\s+|: ", body, maxsplit=1)[0]
+      before_len = len(found)
+      _extract_tokens_from_text(head, found)
+      if len(found) == before_len and head != body:
+        # Only fall back if a backticked filename sits right at the start.
+        bt_m = re.match(rf"^\s*`([^`]+{_NON_ZIP_EXT_RE})`", body, re.IGNORECASE)
+        if bt_m:
+          cand = _clean_member_token(bt_m.group(1))
+          if cand and cand not in found:
+            found.append(cand)
+      continue
+
+    if in_list or in_table:
+      break
+    # Allow brief introductory prose (up to 6 non-empty lines) before the list/table.
+    gap_lines += 1
+    if gap_lines > 6:
+      break
+
+
 def extract_required_archive_members(instruction: str) -> list[str]:
   """Extracts explicitly required inner file names/paths inside deliverable archives.
 
-  Domain-agnostic: parses only explicit `archive/zip must contain/include ...`
-  clauses and ignores wildcards, URLs, and absolute host paths.
+  Domain-agnostic: handles inline `archive must contain ...` clauses as well as
+  subsequent bullet lists and Markdown tables (e.g., `containing the N files below`).
+  Ignores wildcards, URLs, and absolute host paths.
   """
   if not instruction:
     return []
   found: list[str] = []
+  # 1. Inline clauses.
   for clause_m in _ARCHIVE_CLAUSE_RE.finditer(instruction):
     clause = clause_m.group(1) or ""
-    # Stop at the next obvious sentence/clause pivot such as "not ..." or "excluding ...".
-    clause = re.split(r"\b(?:exclude|excluding|without|do not include|except)\b", clause, maxsplit=1, flags=re.IGNORECASE)[0]
-    for tok_m in _ARCHIVE_MEMBER_TOKEN_RE.finditer(clause):
-      cand = (tok_m.group(1) or tok_m.group(2) or "").strip().lstrip("./").rstrip(".,;:")
-      if not cand or cand.startswith("/"):
-        continue
-      if any(bad in cand for bad in ("<", ">", "*", "{", "}", "...", "http:")):
-        continue
-      # Ignore generic references to the archive itself or task instruction file.
-      if cand.lower() in ("task.md", "readme.md"):
-        continue
-      if cand not in found:
-        found.append(cand)
+    clause = re.split(
+        r"\b(?:exclude|excluding|without|do not include|except)\b",
+        clause,
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0]
+    _extract_tokens_from_text(clause, found)
+
+  # 2. Subsequent bullet lists and Markdown tables after block-intro directives.
+  lines = instruction.splitlines()
+  for idx, line in enumerate(lines):
+    if _ARCHIVE_BLOCK_INTRO_RE.search(line):
+      _extract_from_following_block(lines, idx + 1, found)
   return found
 
 
@@ -248,11 +355,13 @@ import hashlib, json, os, pathlib, sys
 workdir = pathlib.Path(sys.argv[1]).resolve()
 max_bytes = 50 * 1024 * 1024
 hashes = set()
+basenames = set()
 if workdir.exists():
     for root, dirs, files in os.walk(workdir):
         dirs[:] = [d for d in sorted(dirs) if d not in (".git", "__pycache__", ".venv", "output")]
         for fn in sorted(files):
             fp = pathlib.Path(root) / fn
+            basenames.add(fn.lower())
             try:
                 st = fp.stat()
                 if st.st_size == 0 or st.st_size > max_bytes:
@@ -271,25 +380,37 @@ if workdir.exists():
                 continue
         if len(hashes) >= 1000:
             break
-print(json.dumps(sorted(hashes)))
+print(json.dumps({"hashes": sorted(hashes), "basenames": sorted(basenames)[:1000]}))
 """
 
 
-def parse_baseline_hashes(raw_output: str) -> list[str]:
-  """Parses JSON list of SHA-256 hex digests emitted by `BASELINE_SCRIPT`."""
+def parse_baseline_info(raw_output: str) -> tuple[list[str], list[str]]:
+  """Parses `(hashes, basenames)` emitted by `BASELINE_SCRIPT` (supports legacy list too)."""
   text = (raw_output or "").strip()
   if not text:
-    return []
-  for candidate in (text, text[text.find("[") :] if "[" in text else ""):
-    if not candidate:
-      continue
+    return ([], [])
+  candidates = [text]
+  if "{" in text:
+    candidates.append(text[text.find("{") :])
+  if "[" in text:
+    candidates.append(text[text.find("[") :])
+  for candidate in candidates:
     try:
       data = json.loads(candidate)
+      if isinstance(data, dict) and isinstance(data.get("hashes"), list):
+        hashes = [str(x) for x in data["hashes"] if isinstance(x, str) and len(x) == 64]
+        basenames = [str(x).lower() for x in (data.get("basenames") or []) if isinstance(x, str) and x.strip()]
+        return (hashes, basenames)
       if isinstance(data, list):
-        return [str(x) for x in data if isinstance(x, str) and len(x) == 64]
+        return ([str(x) for x in data if isinstance(x, str) and len(x) == 64], [])
     except json.JSONDecodeError:
       continue
-  return []
+  return ([], [])
+
+
+def parse_baseline_hashes(raw_output: str) -> list[str]:
+  """Backward-compatible wrapper returning only SHA-256 hex digests."""
+  return parse_baseline_info(raw_output)[0]
 
 
 # Pure-stdlib Python probe run inside the task container.
@@ -305,6 +426,7 @@ archive_spec = json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}
 req_members = [str(m).strip().lstrip("./") for m in (archive_spec.get("required_members") or []) if str(m).strip()]
 allow_input_only = bool(archive_spec.get("allow_input_only", False))
 baseline_hashes = set(str(h) for h in (archive_spec.get("baseline_hashes") or []))
+baseline_basenames = set(str(b).lower() for b in (archive_spec.get("baseline_basenames") or []))
 
 results = {
     "workdir": str(workdir),
@@ -312,6 +434,7 @@ results = {
     "misplaced": [],
     "missing_required": [],
     "required": [],
+    "warnings": [],
     "issues": [],
 }
 seen_paths = set()
@@ -341,31 +464,36 @@ def _check_zip_contents(zf: zipfile.ZipFile, p: pathlib.Path, is_required: bool)
             if mem_norm not in names_low and mem_base not in basenames_low:
                 results["issues"].append(f"MISSING REQUIRED ARCHIVE MEMBER in {p}: {mem}")
 
-    # Detect archives that merely repackage unchanged input files (unless allowed by instructions).
-    if baseline_hashes and not allow_input_only:
+    # Detect unchanged repackaged inputs (hard issue) vs reused basenames with modified bytes (non-blocking warning).
+    if (baseline_hashes or baseline_basenames) and not allow_input_only:
         n_unchanged = 0
         n_new = 0
+        reused_modified_names = []
         max_hash_bytes = 50 * 1024 * 1024
         for info in file_infos:
             if _is_junk_member(info.filename):
                 continue
-            if info.file_size > max_hash_bytes:
+            base_low = info.filename.replace("\\", "/").rsplit("/", 1)[-1].lower()
+            is_unchanged = False
+            if baseline_hashes and info.file_size <= max_hash_bytes:
+                try:
+                    h = hashlib.sha256()
+                    with zf.open(info) as fh:
+                        while True:
+                            chunk = fh.read(65536)
+                            if not chunk:
+                                break
+                            h.update(chunk)
+                    if h.hexdigest() in baseline_hashes:
+                        is_unchanged = True
+                except Exception:
+                    pass
+            if is_unchanged:
+                n_unchanged += 1
+            else:
                 n_new += 1
-                continue
-            try:
-                h = hashlib.sha256()
-                with zf.open(info) as fh:
-                    while True:
-                        chunk = fh.read(65536)
-                        if not chunk:
-                            break
-                        h.update(chunk)
-                if h.hexdigest() in baseline_hashes:
-                    n_unchanged += 1
-                else:
-                    n_new += 1
-            except Exception:
-                n_new += 1
+                if baseline_basenames and base_low in baseline_basenames:
+                    reused_modified_names.append(info.filename.replace("\\", "/").rsplit("/", 1)[-1])
         total = n_unchanged + n_new
         if total > 0 and n_unchanged > 0 and n_new == 0:
             results["issues"].append(
@@ -374,6 +502,11 @@ def _check_zip_contents(zf: zipfile.ZipFile, p: pathlib.Path, is_required: bool)
         elif n_unchanged >= 5 and total > 0 and (n_unchanged / total) >= 0.85:
             results["issues"].append(
                 f"REPACKAGED INPUT-DOMINATED ARCHIVE: {p} has {n_unchanged}/{total} unchanged input file(s) ({n_new} new/modified); package only required deliverables unless the task explicitly asks to include input files."
+            )
+        if reused_modified_names:
+            examples = ", ".join(reused_modified_names[:5])
+            results["warnings"].append(
+                f"REUSED INPUT BASENAMES (non-blocking warning) in {p}: {len(reused_modified_names)}/{total} modified/recreated member(s) share filenames with pre-existing input files ({examples}). Confirm these are intentionally revised deliverables rather than recreated input copies."
             )
 
 def check_file(p: pathlib.Path, misplaced: bool = False, is_required: bool = False):
@@ -506,7 +639,7 @@ def parse_probe_output(raw_output: str) -> dict[str, Any]:
   """Parses JSON returned by `PROBE_SCRIPT`, failing gracefully if absent."""
   text = (raw_output or "").strip()
   if not text:
-    return {"files": [], "misplaced": [], "missing_required": [], "required": [], "issues": []}
+    return {"files": [], "misplaced": [], "missing_required": [], "required": [], "warnings": [], "issues": []}
   for candidate in (text, text[text.find("{") :] if "{" in text else ""):
     if not candidate:
       continue
@@ -518,11 +651,12 @@ def parse_probe_output(raw_output: str) -> dict[str, Any]:
             "misplaced": data.get("misplaced") or [],
             "missing_required": [str(p) for p in (data.get("missing_required") or [])],
             "required": [str(p) for p in (data.get("required") or [])],
+            "warnings": [str(w) for w in (data.get("warnings") or [])],
             "issues": [str(i) for i in (data.get("issues") or [])],
         }
     except json.JSONDecodeError:
       continue
-  return {"files": [], "misplaced": [], "missing_required": [], "required": [], "issues": []}
+  return {"files": [], "misplaced": [], "missing_required": [], "required": [], "warnings": [], "issues": []}
 
 
 def format_probe_summary(probe: dict[str, Any], max_files: int = 12) -> str:
@@ -562,6 +696,11 @@ def format_probe_summary(probe: dict[str, Any], max_files: int = 12) -> str:
   if omitted > 0:
     lines.append(f"  ... ({omitted} other workspace/input file(s) omitted to bound reviewer context)")
 
+  warnings = probe.get("warnings") or []
+  if warnings:
+    lines.append("WARNINGS (non-blocking — verify modified vs recreated):")
+    for idx, warn in enumerate(warnings[:10], start=1):
+      lines.append(f"  {idx}. {warn}")
   if issues:
     lines.append("DETERMINISTIC FILE/FORMAT FAILURES (must fix before finishing):")
     for idx, issue in enumerate(issues[:15], start=1):

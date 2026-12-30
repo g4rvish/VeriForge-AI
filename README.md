@@ -4,7 +4,7 @@
 
 > [!IMPORTANT]
 > **Status: Code Hardened & Locally Tested — Official `google-cloud/<id>` Run & `artifacts/` Pending**
-> - **Offline & container verification:** **PASS** (`82/82` unit + integration + regression tests passing in `0.403 s`, `uid 1000` read-only Docker bundle `115 MiB`, live `kit validate`, `kit build`, `kit check` smoke + MCP, and live in-container `file_probe.py` execution).
+> - **Offline & container verification:** **PASS** (`86/86` unit + integration + regression tests passing in `0.491 s`, `uid 1000` read-only Docker bundle `115 MiB`, live `kit validate`, `kit build`, `kit check` smoke + MCP, and live in-container `file_probe.py` execution).
 > - **Local smoke benchmark (`qwen3:8b`, text-only, 8 GB VRAM):** **`0.000`** across measured runs (used strictly to uncover and fix harness failure modes — up to **87.5%** prompt cache hit rate observed).
 > - **Official competition `artifacts/`:** **Not generated yet.** Before submitting to Kaggle, run `eval/run.py` on an eligible `google-cloud/<id>` model from a frozen commit, validate with `kit artifacts` and `kit check`, and commit `artifacts/` with its matching `manifest.json`. No benchmark scores or artifacts have been fabricated.
 
@@ -79,7 +79,7 @@ VeriForge-AI/
 │   ├── planning/               # schemas.py, planner.py (Kahn topo-sort), calc_tools.py
 │   ├── verification/           # register.py (G-gate + JSON audit), checks.py, file_probe.py, semantic_checks.py, reviewer.py
 │   └── repair/                 # snapshot.py, controller.py, budget.py (BudgetTracker, FileReadCache, BashRepeatGuard)
-├── tests/                      # 82 offline unit + integration + regression tests (zero API cost)
+├── tests/                      # 86 offline unit + integration + regression tests (zero API cost)
 ├── docs/
 │   ├── EVALUATION_PLAN.md      # Official benchmark protocol & failure analysis
 │   └── KAGGLE_WRITEUP.md       # <=2,000-word Kaggle competition writeup draft
@@ -95,7 +95,7 @@ VeriForge-AI/
 
 | Check | Result | Detail |
 |---|---|---|
-| Offline unit + integration + regression tests (`tests/`) | **PASS** | `82/82` tests passing in `0.403 s` (adds binary-read/stdout guard, required deliverable enforcement, bounded reviewer context, generic ZIP-content & repackaged-input detection) |
+| Offline unit + integration + regression tests (`tests/`) | **PASS** | `86/86` tests passing in `0.491 s` (adds bullet/table archive-member extraction, non-blocking reused-basename warnings, and non-thinking `drop_effort()` compatibility) |
 | Production container test (`uid 1000`, `--read-only`) | **PASS** | Real `openai==3.26.1` + `websockets==15.0.1` (`28/28` pre-v0.3 suite) |
 | `kit validate` | **PASS** | `ok: veriforge-ai, google-cloud/gpt-oss-120b; egress none` |
 | `kit build` | **PASS** | `bundle 115 MiB`, `26 s` (`plebench-serve:dc12558ffef19033`; 0 extra dependency bloat) |
@@ -150,6 +150,13 @@ Sanitized summaries only in [`docs/runs/`](docs/runs/) (no generated ZIP archive
 | Verifier failure reason | Missing `output/submission.zip` | Missing inner engineering deliverables (ZIP only repackaged inputs + helper) → addressed by generic SHA-256 ZIP-content validator |
 | GPU temp (max) / VRAM (max) | `87°C` / `6,168 MiB` | `87°C` / `6,168 MiB` (`THERMAL_ABORT=0`) |
 
+### E. Second Local Vision/Tool Pilot (`cooling-water-flush-plan`, `ministral3-8k:latest`)
+
+Sanitized summary in [`docs/runs/2026-12-30-ministral-flush-pilot.json`](docs/runs/2026-12-30-ministral-flush-pilot.json) (no ZIP archive or inputs committed):
+- Attempt v1 (`e39b1e5`): stopped in `4 s` on HTTP `400: '"ministral3-8k:latest" does not support thinking'` → fixed in `65665a0` (`Agent.drop_effort()`).
+- Attempt v2 (`65665a0`): `score=0.000`, `1,196 s`, `77` requests, `309,978 in / 229,254 cached (74.0%) / 18,483 out`, `GPU max 81°C` (`avg 62.4°C`), `VRAM max 6,587 MiB`, `kit artifacts` accepted `output/submission.zip` (`124,897 B`, 12 recreated input-named files). Verifier reported 0 parsed engineering rows; reviewer returned empty reply (`UNPARSEABLE`), and the harness emitted `[VERIFORGE STATUS: UNVERIFIED / NOT PASSED — verdict=UNPARSEABLE]` honestly.
+- **Follow-up hardening (local HEAD):** extended `extract_required_archive_members()` to scan bullet lists and Markdown tables after archive directives, and added non-blocking `REUSED INPUT BASENAMES` warnings (never auto-failing legitimate document-revision tasks).
+
 > **Data-use & submission boundary:** Do **not** send restricted `google/physical-engineerings-last-exam` dev tasks to free-tier Gemini until data-use permissions are confirmed. Official `submission.yaml` remains pinned to `google-cloud/gpt-oss-120b`.
 
 ---
@@ -157,7 +164,7 @@ Sanitized summaries only in [`docs/runs/`](docs/runs/) (no generated ZIP archive
 ## Quick Start (Offline, Zero API Cost)
 
 ```bash
-# 1. Run all 82 unit + integration + regression tests
+# 1. Run all 86 unit + integration + regression tests
 python3 -m unittest discover -s tests -v
 
 # 2. Validate submission.yaml without Docker

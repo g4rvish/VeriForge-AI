@@ -52,7 +52,7 @@ from veriforge.verification.file_probe import (
     extract_required_deliverables,
     format_probe_summary,
     guard_binary_bash_command,
-    parse_baseline_hashes,
+    parse_baseline_info,
     parse_probe_output,
     sanitize_binary_output,
 )
@@ -891,6 +891,7 @@ class Agent:
     self.reported_models: list[str] = []
     self.call_latencies_ms: list[float] = []
     self._input_baseline_hashes: list[str] | None = None
+    self._input_baseline_basenames: list[str] = []
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -1096,7 +1097,7 @@ class Agent:
     try:
       res = await self.session.exec(cmd, timeout_sec=30)
       if int(res.get("exit_code", 1)) == 0:
-        self._input_baseline_hashes = parse_baseline_hashes(res.get("output") or "")
+        self._input_baseline_hashes, self._input_baseline_basenames = parse_baseline_info(res.get("output") or "")
       else:
         self._input_baseline_hashes = []
     except (taskbridge.TaskError, RuntimeError, ValueError):
@@ -1112,6 +1113,7 @@ class Agent:
         "required_members": extract_required_archive_members(self.session.instruction),
         "allow_input_only": allow_input_only_archive(self.session.instruction),
         "baseline_hashes": self._input_baseline_hashes or [],
+        "baseline_basenames": self._input_baseline_basenames or [],
     }
     cmd = (
         f"python3 -c {shlex.quote(PROBE_SCRIPT)} "

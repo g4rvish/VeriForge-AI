@@ -6,7 +6,7 @@
 
 ## 1. Current Baseline Facts (Local Infrastructure & Trace Tests Only)
 
-- **Infrastructure status:** Verified working on `feat/gemini-dev-backend` (`82/82` offline unit + integration + regression tests in `0.403 s`, `uid 1000` read-only container, `kit validate`, `kit build` at `115 MiB` / `plebench-serve:dc12558ffef19033`, `kit check` `smoke` + `mcp`, Harbor grading, live `file_probe.py` execution).
+- **Infrastructure status:** Verified working on `feat/gemini-dev-backend` (`86/86` offline unit + integration + regression tests in `0.491 s`, `uid 1000` read-only container, `kit validate`, `kit build` at `115 MiB` / `plebench-serve:dc12558ffef19033`, `kit check` `smoke` + `mcp`, Harbor grading, live `file_probe.py` execution).
 - **Local `qwen3:8b` smoke score:** **`0.000`** (text-only 8B model cannot read engineering drawings or consistently generate valid OOXML/IFC files, even after deterministic feedback).
 - **Root causes fixed directly from real traces & playground runs:**
   1. `v0.1 → v0.2` (`ab7dd87`): Added `veriforge/verification/file_probe.py` (magic-byte OOXML/ZIP/PDF checks, `py_compile`, 0-byte check, parent-dir misplaced-file detection) + explicit `write_file` / `{workdir}` rules in `SYSTEM` prompt.
@@ -17,7 +17,9 @@
   6. `9b5cf67`: Fixed cross-platform `TemporaryDirectory` handling in `probe_deliverables()`, extended `file_probe.py` with `.json` / `.ifc` / `.dxf` checks, and wired `/tmp/veriforge_constraints.json` `G`-gate auditing into both `run_independent_review()` and `compact()` state survival.
   7. `fc4b90d` (local): Flagged unrecognized/empty Constraint Register schemas explicitly, clarified exact JSON schema and workspace-scoped `read_file` rules in `SYSTEM`, and logged `run_independent_review()` latency & `reported_models`.
   8. `8e4cd96` (local): Blocked raw binary `cat`/`head`/`tail` reads & sanitized binary/garbled stdout; added explicit required-deliverable checking (short-circuits before LLM review so missing outputs never `PASS`); bounded reviewer context while preserving essential requirements.
-  9. Generic ZIP-content validation (local HEAD): Captures pre-task SHA-256 input baseline, checks explicitly required inner archive members from task instructions, and flags input-only / input-dominated repackaged archives (unless explicitly allowed by instructions). Zero hardcoded benchmark filenames.
+  9. `e39b1e5` (local): Generic ZIP-content validation — pre-task SHA-256 input baseline, inline required archive member extraction, and input-only / input-dominated repackaged archive detection (honoring explicit opt-in). Zero hardcoded benchmark filenames.
+  10. `65665a0` (local): Extended `Agent.drop_effort()` to handle non-thinking models returning `'does not support thinking'` (exposed by `ministral3-8k:latest`).
+  11. Bullet/table archive extraction & reused-basename warnings (local HEAD): Extended `extract_required_archive_members()` to parse subsequent bullet lists and Markdown tables (path column only), and surfaced modified/recreated members sharing pre-existing input basenames as **non-blocking warnings** (never auto-failing legitimate document-revision tasks).
 
 ### Real PLE Local Pilot v1 vs. v2 (`heat-rejection-life-cycle-cost`, `qwen3-8k:latest`)
 
