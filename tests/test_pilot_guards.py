@@ -268,5 +268,25 @@ class TestRequiredDeliverablesAndProbe(unittest.TestCase):
     self.assertIn("truncated", prompt)
 
 
+  def test_drop_effort_handles_non_thinking_ollama_models(self):
+    class _Sess:
+      workdir = "/work"
+      instruction = ""
+      mcp_servers = []
+      limits = {}
+      final_message = ""
+      def time_left(self): return 1800.0
+      async def log(self, *a): pass
+      async def usage(self, *a): pass
+      async def exec(self, *a, **k): return {"exit_code": 0, "output": "", "timed_out": False}
+      async def read_file(self, *a): return b""
+      async def write_file(self, *a, **k): return 0
+
+    agent = harness.Agent(_Sess())
+    self.assertTrue(agent.effort)
+    self.assertTrue(agent.drop_effort('"ministral3-8k:latest" does not support thinking'))
+    self.assertEqual(agent.effort, {})
+    self.assertFalse(agent.drop_effort('"ministral3-8k:latest" does not support thinking'))
+
 if __name__ == "__main__":
   unittest.main()

@@ -1550,7 +1550,7 @@ class Agent:
     Returns:
       `True` if `reasoning_effort` was being sent and is now dropped.
     """
-    if not self.effort or not re.search(r"reasoning[._]effort", error):
+    if not self.effort or not re.search(r"reasoning[._]effort|does not support thinking|thinking is not supported|unsupported.{0,20}thinking", error, re.IGNORECASE):
       return False
     self.effort = {}
     return True
