@@ -43,7 +43,15 @@ import openai
 import taskbridge
 from veriforge.repair.backends import classify_api_error, parse_retry_after_sec
 from veriforge.repair.budget import BashRepeatGuard, BudgetLimits, BudgetTracker, FileReadCache
-from veriforge.verification.file_probe import PROBE_SCRIPT, format_probe_summary, parse_probe_output
+from veriforge.verification.file_probe import (
+    PROBE_SCRIPT,
+    build_reviewer_user_prompt,
+    extract_required_deliverables,
+    format_probe_summary,
+    guard_binary_bash_command,
+    parse_probe_output,
+    sanitize_binary_output,
+)
 from veriforge.verification.register import audit_constraint_register_json
 from veriforge.verification.semantic_checks import detect_optimization_expectations, validate_optimization_csv
 from veriforge.verification.reviewer import REVIEWER_SYSTEM, parse_review_response
@@ -1078,7 +1086,11 @@ class Agent:
     import pathlib
     import shlex
     import tempfile
-    cmd = f"python3 -c {shlex.quote(PROBE_SCRIPT)} {shlex.quote(self.session.workdir)}"
+    required_paths = extract_required_deliverables(self.session.instruction)
+    cmd = (
+        f"python3 -c {shlex.quote(PROBE_SCRIPT)} "
+        f"{shlex.quote(self.session.workdir)} {shlex.quote(json.dumps(required_paths))}"
+    )
     try:
       res = await self.session.exec(cmd, timeout_sec=30)
       probe = parse_probe_output(res.get("output") or "")
@@ -1155,9 +1167,11 @@ class Agent:
       probe.setdefault("issues", []).extend(reg_issues)
     probe_issues = probe.get("issues") or []
     probe_summary = format_probe_summary(probe)
+    missing_req = probe.get("missing_required") or []
+    req_note = f" missing_req={len(missing_req)}" if missing_req else ""
     await self.session.log(
         f"veriforge probe phase={phase} files={len(probe.get('files') or [])} "
-        f"issues={len(probe_issues)} register={'yes' if reg_summary else 'no'}"
+        f"issues={len(probe_issues)}{req_note} register={'yes' if reg_summary else 'no'}"
     )
     # Deterministic hard-fail short-circuit: never let an LLM rubber-stamp broken/fake files!
     if probe_issues:
@@ -1179,18 +1193,22 @@ class Agent:
         if reg_summary
         else ""
     )
+    default_instr_cap = 3500 if COMPACT_AT_TOKENS <= 16000 else 10000
+    default_sum_cap = 2500 if COMPACT_AT_TOKENS <= 16000 else 6000
+    instr_cap = int(os.environ.get("REVIEWER_MAX_INSTRUCTION_CHARS", str(default_instr_cap)))
+    sum_cap = int(os.environ.get("REVIEWER_MAX_SUMMARY_CHARS", str(default_sum_cap)))
+    review_user = build_reviewer_user_prompt(
+        self.session.instruction,
+        probe_summary,
+        register_block,
+        candidate_summary,
+        required_paths=probe.get("required") or extract_required_deliverables(self.session.instruction),
+        max_instruction_chars=instr_cap,
+        max_summary_chars=sum_cap,
+    )
     review_messages = [
         {"role": "system", "content": REVIEWER_SYSTEM},
-        {
-            "role": "user",
-            "content": (
-                f"=== TASK INSTRUCTION ===\n{self.session.instruction}\n\n"
-                f"=== ON-DISK DELIVERABLE PROBE ===\n{probe_summary}{register_block}\n\n"
-                f"=== WORKER FINAL SUMMARY ===\n{candidate_summary}\n\n"
-                "Check for missing deliverables, wrong units, unverified hard "
-                "constraints, missing source citations, or unsupported claims."
-            ),
-        },
+        {"role": "user", "content": review_user},
     ]
     review_t0 = asyncio.get_running_loop().time()
     try:
@@ -1884,6 +1902,10 @@ class Agent:
     left = self.session.time_left()
     if left is not None:
       cap = min(cap, max(1, int(left - self.finish_margin)))
+    bin_msg = guard_binary_bash_command(command)
+    if bin_msg is not None:
+      await self.session.log("veriforge binary read blocked")
+      return bin_msg
     loop_msg = self.bash_guard.check_before_run(command)
     if loop_msg is not None:
       await self.session.log(f'veriforge bash loop blocked ({self.bash_guard.blocked})')
@@ -1896,6 +1918,9 @@ class Agent:
     exit_code = int(result.get("exit_code", 0))
     timed_out = bool(result.get("timed_out"))
     raw_output = result.get("output") or "(no output)"
+    raw_output, was_bin = sanitize_binary_output(raw_output)
+    if was_bin:
+      await self.session.log("veriforge binary output sanitized")
     changed = False
     if is_mutating and not timed_out and exit_code == 0:
       after_fp = await self._workspace_fingerprint()

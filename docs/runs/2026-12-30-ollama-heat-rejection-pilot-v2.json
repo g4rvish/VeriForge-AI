@@ -1,0 +1,69 @@
+{
+  "run_id": "veriforge-ollama-heat-rejection-v2-20261230-105315",
+  "git_commit": "local-uncommitted-pilot-guards-over-fc4b90d",
+  "serve_image": "plebench-serve:89cb9f0118264d15",
+  "task_id": "heat-rejection-life-cycle-cost",
+  "grader": "checks",
+  "model": "openai-compatible/qwen3-8k:latest",
+  "exit_code": 0,
+  "thermal_abort": false,
+  "score": 0.0,
+  "reward": 0.0,
+  "measured": true,
+  "status": "ok",
+  "task_seconds": 251,
+  "wall_elapsed_sec": 289,
+  "tokens": {
+    "input": 60309,
+    "cache": 28387,
+    "output": 9204
+  },
+  "requests": 14,
+  "required_artifact": "/filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip",
+  "artifact_created": true,
+  "artifact_size_bytes": 41603105,
+  "kit_artifacts_status": "accepted (not refused)",
+  "new_workspace_files_created": [
+    "dc02_extractor.py (240 B)",
+    "dc02_text.txt (20,387 B)",
+    "output/submission.zip (41,603,105 B)"
+  ],
+  "verifier_failure_reason": "missing CT_SCHEDULE dxf or CT_CALC xlsx (submission.zip only zipped input files + dc02_extractor.py/dc02_text.txt)",
+  "verification_events": [
+    "veriforge binary read blocked",
+    "veriforge bash loop blocked (1)",
+    "veriforge probe phase=initial files=41 issues=1 missing_req=1 register=no",
+    "veriforge probe phase=post_repair files=42 issues=0 register=no",
+    "veriforge review phase=post_repair verdict=PASS passed=True issues=0"
+  ],
+  "hardware_monitor": {
+    "samples": 31,
+    "interval_sec": 10,
+    "gpu_temp_c": {
+      "min": 47.0,
+      "avg": 77.3,
+      "max": 87.0
+    },
+    "vram_used_mib": {
+      "min": 122.0,
+      "avg": 5583.7,
+      "max": 6168.0
+    },
+    "gpu_util_pct": {
+      "min": 0.0,
+      "avg": 80.3,
+      "max": 100.0
+    },
+    "ram_used_mib": {
+      "min": 1139.0,
+      "avg": 2919.3,
+      "max": 4701.0
+    },
+    "ram_avail_mib": {
+      "min": 7262.0,
+      "avg": 9043.3,
+      "max": 10824.0
+    }
+  },
+  "note": "Sanitized pilot v2 evidence summary only; full restricted task instruction/documents and large ZIP archive omitted."
+}

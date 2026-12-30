@@ -1,0 +1,122 @@
+{
+  "run_id": "veriforge-ollama-heat-rejection-20261230-104417",
+  "git_commit": "fc4b90d",
+  "task_id": "heat-rejection-life-cycle-cost",
+  "grader": "checks",
+  "model": "openai-compatible/qwen3-8k:latest",
+  "score": 0.0,
+  "reward": 0.0,
+  "measured": true,
+  "status": "ok",
+  "task_seconds": 110,
+  "tokens": {
+    "input": 24836,
+    "cache": 6263,
+    "output": 3912
+  },
+  "required_artifact": "/filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip",
+  "generated_files_in_output": 0,
+  "verification_events": [
+    "veriforge probe phase=initial files=40 issues=0 register=no",
+    "veriforge review phase=initial verdict=PASS passed=True issues=0"
+  ],
+  "hardware_monitor": {
+    "samples": 18,
+    "gpu_temp_c": {
+      "min": 40.0,
+      "avg": 58.4,
+      "max": 87.0
+    },
+    "vram_used_mib": {
+      "min": 122.0,
+      "avg": 3149.7,
+      "max": 6168.0
+    },
+    "gpu_util_pct": {
+      "min": 0.0,
+      "avg": 37.4,
+      "max": 99.0
+    },
+    "ram_used_mib": {
+      "min": 991.0,
+      "avg": 1893.5,
+      "max": 3382.0
+    },
+    "ram_avail_mib": {
+      "min": 8581.0,
+      "avg": 10069.2,
+      "max": 10971.0
+    }
+  },
+  "steps_summary": [
+    {
+      "step_id": 1,
+      "source": "user",
+      "msg_len": 20884,
+      "obs_len": 0,
+      "tool_calls": []
+    },
+    {
+      "step_id": 2,
+      "source": "agent",
+      "msg_len": 0,
+      "obs_len": 2177,
+      "tool_calls": [
+        {
+          "name": "exec",
+          "cmd_preview": "cd /filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind && ls -R"
+        }
+      ]
+    },
+    {
+      "step_id": 3,
+      "source": "agent",
+      "msg_len": 0,
+      "obs_len": 20000,
+      "tool_calls": [
+        {
+          "name": "exec",
+          "cmd_preview": "cd /filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind && cat specs/DC-02_Mechanical_Design_Criteria_Memorandum_Rev3.docx"
+        }
+      ]
+    },
+    {
+      "step_id": 4,
+      "source": "agent",
+      "msg_len": 0,
+      "obs_len": 6288,
+      "tool_calls": [
+        {
+          "name": "exec",
+          "cmd_preview": "python3 -c '\nimport json, os, pathlib, sys, zipfile\n\nworkdir = pathlib.Path(sys.argv[1]).resolve()\nresults = {\"workdir\": str(workdir), \"file"
+        }
+      ]
+    },
+    {
+      "step_id": 5,
+      "source": "agent",
+      "msg_len": 0,
+      "obs_len": 12,
+      "tool_calls": [
+        {
+          "name": "exec",
+          "cmd_preview": "if [ -f /tmp/veriforge_constraints.json ]; then printf '%s\\n' __VERIFORGE_REGISTER__:; cat /tmp/veriforge_constraints.json; fi"
+        }
+      ]
+    },
+    {
+      "step_id": 6,
+      "source": "agent",
+      "msg_len": 2284,
+      "obs_len": 0,
+      "tool_calls": []
+    }
+  ],
+  "final_message_excerpt": "It seems like you've shared a mix of corrupted binary data, garbled text, and some XML fragments, along with a note about \"358 minutes left.\" Here's how to address this:\n\n### 1. **Corrupted Data / Garbled Text**\n   - The binary data and XML snippets appear to be incomplete or corrupted (e.g., `\ufffdZMo\ufffd6\u0018\ufffd\ufffdW\u0010\ufffd\ufffd\ufffd\ufffd\ufffdu\ufffd\ufffdE\ufffd\ufffd\ufffd\u05a6`, `PK\u0003\u0004\u0014\u0000\u0000\u0000\b\u0000\u0000H\u000e]\ufffdA\"\ufffd\ufffd\u0006\u0000\u0000\ufffd*\u0000\u0000\u0015\u0000\u0000\u0000word/theme/theme1.xml`). This could be:\n     - A broken ZIP archive (e.g., a Word document or Excel file).\n     - A corrupted file transfer.\n     -",
+  "root_causes": [
+    "Step 3 ran `cat specs/DC-02_Mechanical_Design_Criteria_Memorandum_Rev3.docx`, injecting 20,000 chars of raw binary ZIP/OOXML bytes into the 8K context.",
+    "file_probe.py reported 40 input files with issues=0 and did not check missing required deliverable output/submission.zip.",
+    "Independent reviewer (qwen3-8k) rubber-stamped PASS on the corrupted-data final message with 0 deliverables under bloated ~27K-char prompt context."
+  ],
+  "note": "Sanitized pilot evidence summary only; full restricted task instruction/documents and raw binary bytes intentionally omitted."
+}
