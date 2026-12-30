@@ -1617,20 +1617,29 @@ class Agent:
     self.max_output = self.output_limit()
     reply = Reply()
 
+    has_tool_history = any(
+        m.get("role") == "tool" or m.get("tool_calls") for m in messages
+    )
+    send_tools = not (tool_choice == "none" and not has_tool_history)
+
     async def read():
       if self.responses:
-        await self.respond(reply, messages, tool_choice)
+        await self.respond(
+            reply, messages, tool_choice, include_tools=send_tools
+        )
         return
-      stream = await client.chat.completions.create(
-          model=MODEL,
-          messages=marked(messages),
-          tools=self.tools,
-          tool_choice=tool_choice,
-          stream=True,
-          stream_options={"include_usage": True},
+      req_kwargs: dict[str, Any] = {
+          "model": MODEL,
+          "messages": marked(messages),
+          "stream": True,
+          "stream_options": {"include_usage": True},
           **self.effort,
           **{self.token_limit: self.max_output},
-      )
+      }
+      if send_tools:
+        req_kwargs["tools"] = self.tools
+        req_kwargs["tool_choice"] = tool_choice
+      stream = await client.chat.completions.create(**req_kwargs)
       async for chunk in stream:
         reply.usage = chunk.usage or reply.usage
         if not chunk.choices:
@@ -1676,7 +1685,11 @@ class Agent:
     return reply
 
   async def respond(
-      self, reply: Reply, messages: list[dict[str, Any]], tool_choice: str
+      self,
+      reply: Reply,
+      messages: list[dict[str, Any]],
+      tool_choice: str,
+      include_tools: bool = True,
   ) -> None:
     """Streams a single Responses API call into `reply`.
 
@@ -1696,20 +1709,22 @@ class Agent:
       StreamBadRequest: If the stream reports a non-retryable bad request.
     """
     effort = self.effort.get("reasoning_effort")
-    stream = await client.responses.create(
-        model=MODEL,
-        input=response_input(messages),
-        tools=[
-            {"type": "function", **t["function"], "strict": False}
-            for t in self.tools
-        ],
-        tool_choice=tool_choice,
-        stream=True,
-        store=False,
-        include=["reasoning.encrypted_content"],
-        max_output_tokens=self.max_output,
+    req_kwargs: dict[str, Any] = {
+        "model": MODEL,
+        "input": response_input(messages),
+        "stream": True,
+        "store": False,
+        "include": ["reasoning.encrypted_content"],
+        "max_output_tokens": self.max_output,
         **({"reasoning": {"effort": effort}} if effort else {}),
-    )
+    }
+    if include_tools:
+      req_kwargs["tools"] = [
+          {"type": "function", **t["function"], "strict": False}
+          for t in self.tools
+      ]
+      req_kwargs["tool_choice"] = tool_choice
+    stream = await client.responses.create(**req_kwargs)
     async for event in stream:
       kind = getattr(event, "type", "")
       if kind == "response.output_text.delta":
