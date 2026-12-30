@@ -1,6 +1,6 @@
 # VeriForge AI: A Self-Verifying, Cost-Disciplined Harness for Physical-Engineering's Last Exam
 
-**Code Commit SHA:** `9b5cf67df3800d3d06a1cb50038622d07a1c9da0` *(update to final frozen `git rev-parse HEAD` after committing `artifacts/`)*  
+**Code Commit SHA:** `1aef5c135656d9d642c10ef1bf9f35f987000596` *(update to final frozen `git rev-parse HEAD` after committing `artifacts/`)*  
 **GitHub Repository:** `https://github.com/garvishtandon/VeriForge-AI`  
 **Declared `model_api`:** `google-cloud/gpt-oss-120b` *(update if a different eligible `google-cloud/<id>` model is selected before freezing)*  
 **License:** Apache-2.0  
@@ -71,7 +71,8 @@ Rather than guessing what fails on PLE, we built an isolated local Docker playgr
 | Playground run: reviewer returned `FAIL`, worker ran repair, harness returned unverified draft claiming "all constraints satisfied" | `VERIFORGE_MAX_REPAIR_ROUNDS=1` skipped post-repair checks | Mandatory `phase=post_repair` probe + review; unverified banner on skipped/unparseable/budget exits | `58ddf02` |
 | Playground run: valid CSV passed binary check while duplicating `Selected`, omitting candidates, and skipping rejection reasons | Binary validity does not guarantee table semantics | Added domain-agnostic `semantic_checks.py` + repeated-labeled-candidate & pseudo-row checks | `70b67ce`, `30af164` |
 | Playground run: 11 varied inline `python3 -c` failures reset loop guard | Guard reset on any mutating keyword even when exit code ≠ 0 | SHA-256 workspace-fingerprint reset check + skeleton guard blocking complex inline `python3 -c` retries | `d4c8650` |
-| Cross-platform test & CAD/register audit | Windows `NamedTemporaryFile` lock error; register not surviving compaction; no `.json`/`.ifc`/`.dxf` check | Fixed `TemporaryDirectory` CSV staging; added `.json`/`.ifc`/`.dxf` header probes; wired `/tmp/veriforge_constraints.json` into review + `compact()` | *HEAD* |
+| Cross-platform test & CAD/register audit | Windows `NamedTemporaryFile` lock error; register not surviving compaction; no `.json`/`.ifc`/`.dxf` check | Fixed `TemporaryDirectory` CSV staging; added `.json`/`.ifc`/`.dxf` header probes; wired `/tmp/veriforge_constraints.json` into review + `compact()` | `9b5cf67` |
+| WSL 2 playground (`qwen2.5:3b`): 400 `"does not support thinking"`, `FileNotFoundError` crash on `edit_file`, empty reviewer response | `drop_effort()` missed Ollama wording; `run_tool()` didn't catch `OSError`; `tools` sent with `tool_choice="none"` | Broadened `drop_effort()`, caught `OSError` + clear `write_file` hint, omitted `tools` on tool-free review calls | `1e82d9b`, `d8fb72d`, `1aef5c1` |
 
 ---
 
@@ -90,9 +91,9 @@ To stay competitive on the Stage 2 Pareto frontier:
 ## 7. Validation & Experimental Results
 
 ### Infrastructure Validation (All Verified)
-- **Offline suite (`tests/`):** `55/55` unit, integration, and regression tests pass in `1.22 s`.
-- **Container & kit checks:** `kit validate` PASS (`google-cloud/gpt-oss-120b; egress none`), `kit build` PASS (`115 MiB`), `uid 1000` read-only container PASS, and live `kit check` (`listen` 3 s, `smoke` 84 s, `mcp` 131 s) PASS.
-- **Live probe execution:** Confirmed `file_probe.py` ran inside the production container during `roof-deck-design` v0.2.
+- **Offline suite (`tests/`):** `57/57` unit, integration, and regression tests pass in `0.149 s` on WSL 2 (`0.654 s` on Windows).
+- **Container & kit checks:** `kit validate` PASS (`ok: veriforge-ai, google-cloud/gpt-oss-120b (gpt-oss 120B); egress none`), `kit build` PASS (`bundle 115 MiB, built in 41 s; plebench-serve:d59986075976e8e0`), `uid 1000` read-only container PASS, and live `kit check` (`listen` 3 s, `smoke` 84 s, `mcp` 131 s) PASS.
+- **Live Docker playground (`qwen2.5:3b`, `--network none --read-only`):** Verified both failure refusal (hallucinated `108 kNm` with blank reviewer → blocked as `UNVERIFIED / UNPARSEABLE` in `5.79 s`, `73.3%` cache hit) and clean pass after `1aef5c1` (`54.00 kNm` saved to `/work/report.md`, `file_probe` 0 issues, fresh-context reviewer JSON `PASS` in `4.80 s`, **`85.7%` cache hit**).
 
 ### Local Smoke Runs vs. Official `google-cloud/<id>` Evaluation
 All completed end-to-end runs so far used local text-only `qwen3:8b` (8 GB VRAM) strictly for trace debugging and scored **`0.000`** (a text-only 8B model cannot inspect engineering drawing PNGs or reliably construct complex OOXML/IFC artifacts):

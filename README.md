@@ -4,7 +4,7 @@
 
 > [!IMPORTANT]
 > **Status: Code Hardened & Locally Tested — Official `google-cloud/<id>` Run & `artifacts/` Pending**
-> - **Offline & container verification:** **PASS** (`55/55` unit + integration tests passing in `1.22 s`, `uid 1000` read-only Docker bundle `115 MiB`, live `kit validate`, `kit build`, `kit check` smoke + MCP, and live in-container `file_probe.py` execution).
+> - **Offline & container verification:** **PASS** (`57/57` unit + integration tests passing in `0.15 s` on WSL 2, `uid 1000` read-only Docker bundle `115 MiB` built in `41 s` — `plebench-serve:d59986075976e8e0`, live `kit validate`, `kit build`, `kit check` smoke + MCP, and live end-to-end Docker playground `PASS`).
 > - **Local smoke benchmark (`qwen3:8b`, text-only, 8 GB VRAM):** **`0.000`** across measured runs (used strictly to uncover and fix harness failure modes — up to **87.5%** prompt cache hit rate observed).
 > - **Official competition `artifacts/`:** **Not generated yet.** Before submitting to Kaggle, run `eval/run.py` on an eligible `google-cloud/<id>` model from a frozen commit, validate with `kit artifacts` and `kit check`, and commit `artifacts/` with its matching `manifest.json`. No benchmark scores or artifacts have been fabricated.
 
@@ -79,7 +79,7 @@ VeriForge-AI/
 │   ├── planning/               # schemas.py, planner.py (Kahn topo-sort), calc_tools.py
 │   ├── verification/           # register.py (G-gate + JSON audit), checks.py, file_probe.py, semantic_checks.py, reviewer.py
 │   └── repair/                 # snapshot.py, controller.py, budget.py (BudgetTracker, FileReadCache, BashRepeatGuard)
-├── tests/                      # 55 offline unit + integration + regression tests (zero API cost)
+├── tests/                      # 57 offline unit + integration + regression tests (zero API cost)
 ├── docs/
 │   ├── EVALUATION_PLAN.md      # Official benchmark protocol & failure analysis
 │   └── KAGGLE_WRITEUP.md       # <=2,000-word Kaggle competition writeup draft
@@ -95,12 +95,13 @@ VeriForge-AI/
 
 | Check | Result | Detail |
 |---|---|---|
-| Offline unit + integration + regression tests (`tests/`) | **PASS** | `55/55` tests passing in `1.22 s` (covers `file_probe`, semantic CSV, `BashRepeatGuard`, `ConstraintRegister` audit & compaction survival, post-repair verification, `playground.py`) |
+| Offline unit + integration + regression tests (`tests/`) | **PASS** | `57/57` tests passing in `0.149 s` on WSL 2 (`0.654 s` on Windows) — covers `file_probe`, semantic CSV, `BashRepeatGuard`, `ConstraintRegister` audit & compaction survival, post-repair verification, `drop_effort`, missing-file handling, `playground.py` |
 | Production container test (`uid 1000`, `--read-only`) | **PASS** | Real `openai==3.26.1` + `websockets==15.0.1` (`28/28` pre-v0.3 suite) |
-| `kit validate` | **PASS** | `ok: veriforge-ai, google-cloud/gpt-oss-120b; egress none` |
-| `kit build` | **PASS** | `bundle 115 MiB` (0 extra dependency bloat) |
+| `kit validate` | **PASS** | `ok: veriforge-ai, google-cloud/gpt-oss-120b (gpt-oss 120B); egress none` |
+| `kit build` | **PASS** | `bundle 115 MiB, built in 41 s; serve image plebench-serve:d59986075976e8e0` |
 | Live `kit check` (Ollama `qwen3:8b`, RTX 5050) | **PASS** | `listen` 3 s, `smoke` (`hello.txt`, 84 s), `mcp` (`mcp.txt`, 131 s) |
 | Live on-disk `file_probe.py` execution | **PASS** | Fired inside production container at Step 23 of `roof-deck-design` v0.2 |
+| Live Docker playground (`qwen2.5:3b`, `--network none --read-only`) | **PASS** | `M = 54.00 kNm` → `report.md` (`43 B`), `file_probe` 0 issues, fresh reviewer JSON `PASS` in `4.80 s` (`2,371` in / `2,032` cached = **`85.7%`** / `132` out, 3 LLM calls) |
 
 ### B. Engineering Benchmark Runs — **`0.000` on Local `qwen3:8b` (Harness Debugging Only)**
 
@@ -119,14 +120,17 @@ Subsequent trace-driven hardening (verified offline & in regression tests):
 - `70b67ce` & `30af164` — General semantic optimization CSV validation (candidates, duplicates, summary pseudo-rows, rejection reasons, feasibility & optimality).
 - `d4c8650` — Hardened `BashRepeatGuard`: workspace-fingerprint reset check + blocks varied complex inline `python3 -c` retry loops.
 - `f794932` — Clean separation of `serve.py` (thin WebSocket entrypoint) and `harness.py` (agent logic).
-- Current commit — Cross-platform `TemporaryDirectory` CSV probe fix (Windows + Linux), `.json`/`.ifc`/`.dxf` probe checks, and `/tmp/veriforge_constraints.json` `G`-gate auditing + survival across `compact()`.
+- `9b5cf67` — Cross-platform `TemporaryDirectory` CSV probe fix (Windows + Linux), `.json`/`.ifc`/`.dxf` probe checks, and `/tmp/veriforge_constraints.json` `G`-gate auditing + survival across `compact()`.
+- `1e82d9b` — Extended `drop_effort()` to auto-drop `reasoning_effort` on non-thinking Ollama models (`"does not support thinking"`).
+- `d8fb72d` — Caught `OSError` in `run_tool()` and missing-file `edit_file()` gracefully (returns actionable `write_file` hint instead of crashing).
+- `1aef5c1` — Omitted `tools` / `tool_choice` on tool-free calls (fixing empty fresh-context reviewer responses on Ollama/small endpoints; prior `qwen2.5:3b` trace with wrong `108 kNm` calculation was honestly flagged `UNVERIFIED / UNPARSEABLE` instead of passing).
 
 ---
 
 ## Quick Start (Offline, Zero API Cost)
 
 ```bash
-# 1. Run all 55 unit + integration + regression tests
+# 1. Run all 57 unit + integration + regression tests
 python3 -m unittest discover -s tests -v
 
 # 2. Validate submission.yaml without Docker
