@@ -1,0 +1,79 @@
+{
+  "model_selection": {
+    "chosen": "ministral-3:8b (alias ministral3-8k:latest, num_ctx=8192, temperature=0.1)",
+    "disk_size": "6.0 GB",
+    "loaded_size": "6.3 GB",
+    "processor_split": "8%/92% CPU/GPU",
+    "tool_call_smoke_test": "PASS (finish_reason=tool_calls, compute_moment({'w':12,'L':6}))",
+    "rationale": "Slightly smaller than qwen3-vl:8b (~6.2 GB) and non-thinking instruct model, leaving better headroom inside 8,151 MiB VRAM and avoiding hidden <think> token burn."
+  },
+  "attempt_v1": {
+    "run_id": "veriforge-ministral-flush-20261230-112931",
+    "git_commit": "e39b1e5",
+    "task_seconds": 4,
+    "score": 0.0,
+    "status": "harness: NonZeroAgentExitCodeError",
+    "root_cause": "HTTP 400 '\"ministral3-8k:latest\" does not support thinking' \u2014 Agent.drop_effort() only matched reasoning[._]effort; fixed in 65665a0."
+  },
+  "attempt_v2": {
+    "run_id": "veriforge-ministral-flush-v2-20261230-113231",
+    "git_commit": "65665a0",
+    "task_id": "cooling-water-flush-plan",
+    "grader": "checks",
+    "exit_code": 0,
+    "thermal_abort": false,
+    "score": 0.0,
+    "reward": 0.0,
+    "measured": true,
+    "status": "ok",
+    "task_seconds": 1196,
+    "wall_elapsed_sec": 1281,
+    "tokens": {
+      "input": 309978,
+      "cache": 229254,
+      "output": 18483
+    },
+    "cache_hit_pct": 74.0,
+    "requests": 77,
+    "artifact_size_bytes": 124897,
+    "artifact_member_count": 12,
+    "kit_artifacts_status": "accepted (not refused)",
+    "verification_events": [
+      "veriforge probe phase=initial files=50 issues=1 missing_req=1 register=no",
+      "veriforge probe phase=post_repair files=57 issues=0 register=no",
+      "veriforge review phase=post_repair verdict=UNPARSEABLE passed=False issues=1 (empty reviewer reply)"
+    ],
+    "final_message_banner": "[VERIFORGE STATUS: UNVERIFIED / NOT PASSED \u2014 verdict=UNPARSEABLE]",
+    "verifier_failure_reason": "unreadable for this circuit: plan rows 0, chemistry rows 0, schedule rows 0, stages with a positive flow 0; zip contained 12 input-named files recreated with different bytes/hashes rather than the 7 required deliverable schema files listed below the Deliverable heading.",
+    "hardware_monitor": {
+      "samples": 137,
+      "interval_sec": 10,
+      "gpu_temp_c": {
+        "min": 42.0,
+        "avg": 62.4,
+        "max": 81.0
+      },
+      "vram_used_mib": {
+        "min": 6535.0,
+        "avg": 6555.9,
+        "max": 6587.0
+      },
+      "gpu_util_pct": {
+        "min": 0.0,
+        "avg": 34.5,
+        "max": 100.0
+      },
+      "ram_used_mib": {
+        "min": 1652.0,
+        "avg": 6571.2,
+        "max": 9710.0
+      },
+      "ram_avail_mib": {
+        "min": 2252.0,
+        "avg": 5391.5,
+        "max": 10311.0
+      }
+    },
+    "note": "Sanitized pilot evidence summary only; no generated ZIP or restricted task inputs committed."
+  }
+}
