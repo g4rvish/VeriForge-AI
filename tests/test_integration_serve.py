@@ -249,6 +249,22 @@ class TestServeIntegration(unittest.TestCase):
     read_out = asyncio.run(agent.run_tool("read_file", {"path": "missing.md"}))
     self.assertIn("FileNotFoundError", read_out)
 
+  def test_pace_llm_call_respects_min_interval_and_disabled_default(self):
+    import time
+    sess = FakeSession()
+    agent = harness.Agent(sess)
+    orig = harness.MIN_CALL_INTERVAL_SEC
+    try:
+      harness.MIN_CALL_INTERVAL_SEC = 0.0
+      asyncio.run(agent._pace_llm_call())
+      harness.MIN_CALL_INTERVAL_SEC = 0.05
+      t0 = time.monotonic()
+      asyncio.run(agent._pace_llm_call())
+      asyncio.run(agent._pace_llm_call())
+      self.assertGreaterEqual(time.monotonic() - t0, 0.04)
+    finally:
+      harness.MIN_CALL_INTERVAL_SEC = orig
+
   def test_serve_entrypoint_exports_harness(self):
     import serve  # noqa: E402
     self.assertIs(serve.Agent, harness.Agent)

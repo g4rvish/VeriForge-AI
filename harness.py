@@ -36,6 +36,7 @@ import os
 import posixpath
 import re
 import sys
+import time
 import types
 from typing import Any
 
@@ -91,7 +92,10 @@ MAX_TASK_COST_USD = float(os.environ.get("MAX_TASK_COST_USD", "0"))
 PROMPT_USD_PER_1M = float(os.environ.get("PROMPT_USD_PER_1M", "0"))
 COMPLETION_USD_PER_1M = float(os.environ.get("COMPLETION_USD_PER_1M", "0"))
 CACHED_USD_PER_1M = float(os.environ.get("CACHED_USD_PER_1M", "0"))
-RETRY_WAITS = (5, 15, 30, 60, 120)
+RETRY_WAITS = (5, 15, 30, 60, 120, 180)
+# Optional minimum spacing (seconds) between outgoing LLM calls (0 = disabled).
+# Useful for strict free-tier RPM limits without affecting paid/Stage 2 speed.
+MIN_CALL_INTERVAL_SEC = float(os.environ.get("MIN_CALL_INTERVAL_SEC", "0"))
 # How endpoints word an error saying the conversation no longer fits (xAI's:
 # "maximum prompt length is N but the request contains M tokens"). OpenAI's
 # error for too many tools ("'tools': array too long") does not match.
@@ -875,6 +879,17 @@ class Agent:
     self.repair_pending_verification = False
     self.last_verification_verdict = "NOT_RUN"
     self.last_verification_details = ""
+    self._last_llm_call_monotonic = 0.0
+
+  async def _pace_llm_call(self) -> None:
+    """Sleeps briefly if MIN_CALL_INTERVAL_SEC is set (prevents free-tier 429s)."""
+    if MIN_CALL_INTERVAL_SEC <= 0:
+      return
+    now = time.monotonic()
+    wait = self._last_llm_call_monotonic + MIN_CALL_INTERVAL_SEC - now
+    if wait > 0:
+      await asyncio.sleep(wait)
+    self._last_llm_call_monotonic = time.monotonic()
 
   async def run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
@@ -1636,6 +1651,7 @@ class Agent:
       asyncio.CancelledError: If the task is cancelled during streaming.
     """
     left = self.session.time_left()
+    await self._pace_llm_call()
     self.max_output = self.output_limit()
     reply = Reply()
 
