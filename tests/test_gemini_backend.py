@@ -59,6 +59,56 @@ class TestGeminiBackend(unittest.TestCase):
     self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
     self.assertGreater(len(png), 50)
 
+  def test_playground_overrides_stale_model_api_key_for_gemini(self):
+    import os
+    import types
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    if "openai" not in sys.modules:
+      mod = types.ModuleType("openai")
+      for name in ("OpenAIError", "APIError", "APIConnectionError", "RateLimitError", "APIStatusError", "BadRequestError"):
+        setattr(mod, name, type(name, (Exception,), {}))
+      class _FakeClient:
+        def __init__(self, base_url=None, api_key=None):
+          self.base_url = base_url
+          self.api_key = api_key
+      mod.AsyncOpenAI = _FakeClient
+      sys.modules["openai"] = mod
+    if "websockets.asyncio.server" not in sys.modules:
+      pkg = types.ModuleType("websockets")
+      pkg.__path__ = []
+      aio = types.ModuleType("websockets.asyncio")
+      aio.__path__ = []
+      srv = types.ModuleType("websockets.asyncio.server")
+      srv.serve = None
+      exc = types.ModuleType("websockets.exceptions")
+      exc.ConnectionClosed = Exception
+      sys.modules["websockets"] = pkg
+      sys.modules["websockets.asyncio"] = aio
+      sys.modules["websockets.asyncio.server"] = srv
+      sys.modules["websockets.exceptions"] = exc
+
+    from scripts import playground
+    orig_env = {k: os.environ.get(k) for k in ("MODEL_API_KEY", "MODEL_BASE_URL", "OPENAI_API_KEY", "OPENAI_BASE_URL")}
+    try:
+      os.environ["MODEL_API_KEY"] = "stale-ollama-caddy-key"
+      os.environ["MODEL_BASE_URL"] = "http://127.0.0.1:8090/v1"
+      h = playground.load_harness_module(
+          model="gemini-3.5-flash",
+          base_url=OFFICIAL_GEMINI_OPENAI_URL,
+          api_key="real-gemini-key-placeholder",
+      )
+      self.assertEqual(os.environ["MODEL_API_KEY"], "real-gemini-key-placeholder")
+      self.assertEqual(os.environ["MODEL_BASE_URL"], OFFICIAL_GEMINI_OPENAI_URL)
+      # Only verify when AsyncOpenAI is our stub or exposes api_key cleanly.
+      if hasattr(h.client, "api_key"):
+        self.assertEqual(h.client.api_key, "real-gemini-key-placeholder")
+    finally:
+      for k, v in orig_env.items():
+        if v is None:
+          os.environ.pop(k, None)
+        else:
+          os.environ[k] = v
+
 
 if __name__ == "__main__":
   unittest.main()

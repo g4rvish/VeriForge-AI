@@ -393,12 +393,12 @@ def load_harness_module(
     api_key: str | None = None,
 ):
   """Configures env vars and imports the real `harness.py` agent harness."""
+  key = api_key or os.environ.get("OPENAI_API_KEY") or "ollama"
   os.environ["MODEL_NAME"] = model
+  os.environ["MODEL_BASE_URL"] = base_url
+  os.environ["MODEL_API_KEY"] = key
   os.environ["OPENAI_BASE_URL"] = base_url
-  if api_key:
-    os.environ["OPENAI_API_KEY"] = api_key
-  else:
-    os.environ.setdefault("OPENAI_API_KEY", "ollama")
+  os.environ["OPENAI_API_KEY"] = key
   os.environ["MAX_OUTPUT_TOKENS"] = str(max_output_tokens)
   os.environ["COMPACT_AT_TOKENS"] = str(compact_at_tokens)
   os.environ["VERIFORGE_ENABLE_REVIEW"] = "1" if enable_review else "0"
@@ -406,13 +406,15 @@ def load_harness_module(
   os.environ["MAX_LLM_CALLS"] = str(max_llm_calls)
 
   import harness  # pylint: disable=import-outside-toplevel
+  import openai  # pylint: disable=import-outside-toplevel
 
-  # Keep module globals synced if called repeatedly with different flags.
+  # Keep module globals and client synced when switching backends (e.g. ollama -> gemini).
   harness.MODEL = model
   harness.COMPACT_AT_TOKENS = compact_at_tokens
   harness.VERIFORGE_ENABLE_REVIEW = enable_review
   harness.VERIFORGE_MAX_REPAIR_ROUNDS = max_repair_rounds
   harness.MAX_LLM_CALLS = max_llm_calls
+  harness.client = openai.AsyncOpenAI(base_url=base_url, api_key=key)
   return harness
 
 
