@@ -1,0 +1,67 @@
+{
+  "requested_model": "gemini-3.5-flash",
+  "note": "Synthetic tests only; no API keys or restricted benchmark files stored.",
+  "results": [
+    {
+      "name": "native_generate",
+      "status": "PASS",
+      "model_version": "gemini-3.6-flash",
+      "latency_ms": 8402.6,
+      "tokens": {
+        "input": 5,
+        "output": 1,
+        "total": 84
+      },
+      "detail": "reply='OK'"
+    },
+    {
+      "name": "function_calling",
+      "status": "PASS",
+      "model_version": "gemini-3.5-flash",
+      "latency_ms": 6941.1,
+      "tokens": {
+        "input": 120,
+        "output": 29,
+        "total": 255
+      },
+      "detail": "tool=compute_beam_moment args={'w_kn_per_m': 12, 'span_m': 6}"
+    },
+    {
+      "name": "multi_turn_tool_result",
+      "status": "PASS",
+      "model_version": "gemini-3.5-flash",
+      "latency_ms": 24072.3,
+      "tokens": {
+        "input": 291,
+        "output": 100,
+        "total": 413
+      },
+      "detail": "reply='The maximum bending moment for a simply supported beam with a load of $w = 12\\\\text{ kN/m}$ over a span of $L = 6\\\\text{ m'"
+    },
+    {
+      "name": "image_handling",
+      "status": "PASS",
+      "model_version": "gemini-3.5-flash",
+      "latency_ms": 10106.5,
+      "tokens": {
+        "input": 1106,
+        "output": 11,
+        "total": 1367
+      },
+      "detail": "reply='The image is entirely filled with the primary color red.'"
+    },
+    {
+      "name": "harness_verify_and_repair",
+      "status": "FAIL",
+      "model_version": "",
+      "latency_ms": 1238.8,
+      "tokens": {
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "llm_calls": 0
+      },
+      "detail": "verdict=NOT_RUN repairs=0 files=[] err=RuntimeError: Failed to start Docker sandbox (python:3.12-slim): failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified."
+    }
+  ]
+}

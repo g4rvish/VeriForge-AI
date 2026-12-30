@@ -1,0 +1,5 @@
+Design,Cost,Status,Rejection Reason,Selected
+Design A,8000,Rejected,Load < 1000 N,no
+Design B,9000,Rejected,Weight > 20 kg,no
+Design C,9500,Valid,,yes
+Design D,11000,Valid,,no
