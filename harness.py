@@ -1461,7 +1461,8 @@ class Agent:
     """Stops sending `reasoning_effort` once an endpoint refuses it.
 
     A model without reasoning, or a server that does not know the parameter,
-    answers `400` naming it (`reasoning.effort` on the Responses API).
+    answers `400` naming it (`reasoning.effort` on the Responses API, or
+    `"does not support thinking"` on Ollama for non-reasoning models).
 
     Args:
       error: Error message string from a 400 `APIStatusError`.
@@ -1469,7 +1470,11 @@ class Agent:
     Returns:
       `True` if `reasoning_effort` was being sent and is now dropped.
     """
-    if not self.effort or not re.search(r"reasoning[._]effort", error):
+    if not self.effort or not re.search(
+        r"reasoning[._]effort|does not support thinking|thinking is not supported|unknown.*thinking",
+        error,
+        re.I,
+    ):
       return False
     self.effort = {}
     return True

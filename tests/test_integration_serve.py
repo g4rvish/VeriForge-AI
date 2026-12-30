@@ -226,6 +226,18 @@ class TestServeIntegration(unittest.TestCase):
     self.assertTrue(any("budget stop" in log for log in sess.logs))
 
 
+  def test_drop_effort_handles_non_thinking_ollama_models(self):
+    sess = FakeSession()
+    agent = harness.Agent(sess)
+    self.assertTrue(agent.effort)
+    self.assertTrue(
+        agent.drop_effort(
+            'Error code: 400 - {"error": {"message": \'"qwen2.5:3b" does not support thinking\'}}'
+        )
+    )
+    self.assertEqual(agent.effort, {})
+    self.assertFalse(agent.drop_effort("does not support thinking"))
+
   def test_serve_entrypoint_exports_harness(self):
     import serve  # noqa: E402
     self.assertIs(serve.Agent, harness.Agent)
