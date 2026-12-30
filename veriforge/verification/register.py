@@ -253,8 +253,23 @@ def audit_constraint_register_json(raw_text: str) -> tuple[str, list[str]]:
         merged = {**constraints_map.get(cid, {}), **entry}
         merged.setdefault("constraint_id", cid)
         rows.append(merged)
-  elif isinstance(data, dict) and isinstance(data.get("constraints"), list):
-    rows = [r for r in data["constraints"] if isinstance(r, dict)]
+  elif isinstance(data, dict) and any(
+      isinstance(data.get(k), list)
+      for k in ("hard_constraints", "soft_constraints", "constraints", "hard", "soft", "requirements")
+  ):
+    # Flexible grouped-list schema (e.g. {"hard_constraints": [...], "soft_constraints": [...]})
+    for key in ("hard_constraints", "hard"):
+      for r in data.get(key) or []:
+        if isinstance(r, dict):
+          rows.append({"is_hard": True, **r})
+    for key in ("soft_constraints", "soft"):
+      for r in data.get(key) or []:
+        if isinstance(r, dict):
+          rows.append({"is_hard": False, **r})
+    for key in ("constraints", "requirements"):
+      for r in data.get(key) or []:
+        if isinstance(r, dict):
+          rows.append(dict(r))
   elif isinstance(data, list):
     rows = [r for r in data if isinstance(r, dict)]
   elif isinstance(data, dict):

@@ -42,7 +42,13 @@ from typing import Any
 import openai
 import taskbridge
 from veriforge.repair.budget import BashRepeatGuard, BudgetLimits, BudgetTracker, FileReadCache
-from veriforge.verification.file_probe import PROBE_SCRIPT, format_probe_summary, parse_probe_output
+from veriforge.verification.file_probe import (
+    PROBE_SCRIPT,
+    check_expected_deliverable_paths,
+    extract_expected_deliverable_paths,
+    format_probe_summary,
+    parse_probe_output,
+)
 from veriforge.verification.register import audit_constraint_register_json
 from veriforge.verification.semantic_checks import detect_optimization_expectations, validate_optimization_csv
 from veriforge.verification.reviewer import REVIEWER_SYSTEM, parse_review_response
@@ -1076,6 +1082,22 @@ class Agent:
     except (taskbridge.TaskError, RuntimeError, ValueError) as exc:
       await self.session.log(f"veriforge probe skipped: {str(exc)[:180]}")
       probe = {"files": [], "misplaced": [], "issues": []}
+
+    # Check explicitly named *absolute* deliverable output paths from the task instruction
+    # (catches files written to ./output/ instead of /<workdir>/<subdir>/output/).
+    expected_paths = extract_expected_deliverable_paths(self.session.instruction, workdir="")
+    scoped_paths = [
+        p for p in expected_paths
+        if p.startswith(self.session.workdir.rstrip("/") + "/")
+        and (
+            "/output/" in p.lower()
+            or p.lower().endswith((".zip", ".xlsx", ".xlsm", ".docx", ".pptx", ".dxf", ".ifc"))
+        )
+    ]
+    if scoped_paths and (probe.get("files") or []):
+      path_issues = check_expected_deliverable_paths(scoped_paths, probe)
+      if path_issues:
+        probe.setdefault("issues", []).extend(path_issues)
 
     # Task-specific semantic deliverable validation for structured optimization CSVs.
     expectations = detect_optimization_expectations(self.session.instruction)

@@ -74,6 +74,23 @@ class TestConstraintRegisterAudit(unittest.TestCase):
     self.assertIn("INVALID JSON", bad_summary)
     self.assertEqual(len(bad_issues), 1)
 
+  def test_audits_grouped_hard_and_soft_constraints_schema(self):
+    grouped = json.dumps({
+        "hard_constraints": [
+            {"id": "G01", "name": "Risk Category III", "status": "satisfied"},
+            {"id": "G02", "name": "Uplift check", "status": "pending"},
+        ],
+        "soft_constraints": [
+            {"id": "S01", "name": "Cost target", "status": "failed"},
+        ],
+    })
+    summary, hard_issues = audit_constraint_register_json(grouped)
+    self.assertIn("G=0", summary)
+    self.assertIn("hard 1/2 pass", summary)
+    self.assertEqual(len(hard_issues), 1)
+    self.assertIn("G02", hard_issues[0])
+    self.assertIn("UNVERIFIED", hard_issues[0])
+
   def test_review_blocks_hard_constraint_failure_and_compact_preserves_register(self):
     register_payload = json.dumps([
         {"id": "H1", "description": "Fire separation", "is_hard": True, "status": "FAIL", "actual": "1 hr", "expected": ">= 2 hr"},

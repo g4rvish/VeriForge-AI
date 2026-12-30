@@ -84,6 +84,38 @@ class TestFileProbe(unittest.TestCase):
       self.assertIn("bad.dxf", joined)
       self.assertNotIn("good.dxf", joined)
 
+  def test_catches_wrong_output_subdirectory_from_instruction(self):
+    from veriforge.verification.file_probe import (
+        check_expected_deliverable_paths,
+        extract_expected_deliverable_paths,
+    )
+    instruction = (
+        "Package deliverables and write output/submission.zip to "
+        "`/filesystem/project_alpha/output/submission.zip`."
+    )
+    # Passing workdir="" returns explicit absolute path only (no bogus relative guess).
+    expected = extract_expected_deliverable_paths(instruction, workdir="")
+    self.assertEqual(expected, ["/filesystem/project_alpha/output/submission.zip"])
+
+    probe = {
+        "files": [{"path": "/filesystem/output/submission.zip", "size": 21378, "ext": ".zip"}],
+        "misplaced": [],
+        "issues": [],
+    }
+    issues = check_expected_deliverable_paths(expected, probe)
+    self.assertEqual(len(issues), 1)
+    self.assertIn("WRONG OUTPUT PATH", issues[0])
+    self.assertIn("/filesystem/project_alpha/output/submission.zip", issues[0])
+    self.assertIn("/filesystem/output/submission.zip", issues[0])
+
+    # Exact path present -> no issues.
+    ok_probe = {
+        "files": [{"path": "/filesystem/project_alpha/output/submission.zip", "size": 21378, "ext": ".zip"}],
+        "misplaced": [],
+        "issues": [],
+    }
+    self.assertEqual(check_expected_deliverable_paths(expected, ok_probe), [])
+
 
 if __name__ == "__main__":
   unittest.main()

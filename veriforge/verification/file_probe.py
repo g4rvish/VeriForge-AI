@@ -11,7 +11,90 @@ via `session.exec()` (zero external packages required).
 from __future__ import annotations
 
 import json
+import posixpath
+import re
 from typing import Any
+
+# Generic absolute/relative deliverable paths mentioned in a task prompt
+# (e.g., `/filesystem/proj/output/submission.zip` or `output/report.xlsx`).
+_EXPECTED_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_.\-/])((?:/[A-Za-z0-9_.\-]+)+|(?:[A-Za-z0-9_.\-]+/)+[A-Za-z0-9_.\-]+)"
+    r"\.(zip|xlsx|xlsm|docx|pptx|pdf|dxf|ifc|csv|json)\b",
+    re.IGNORECASE,
+)
+
+
+def extract_expected_deliverable_paths(
+    instruction: str, workdir: str = ""
+) -> list[str]:
+  """Extracts unique explicit deliverable paths mentioned in `instruction`.
+
+  Ignores obvious input/reference/project source paths when a line describes
+  reading/opening inputs, and deduplicates while preserving order.
+  """
+  if not instruction:
+    return []
+  found: list[str] = []
+  seen: set[str] = set()
+  # Prefer explicit output-oriented lines first, then scan all lines.
+  lines = instruction.splitlines()
+  output_lines = [
+      ln for ln in lines
+      if re.search(r"\b(output|deliver|deliverable|submit|submission|save|write|create|produce|package|zip|export|place)\b", ln, re.I)
+      and not re.search(r"\b(read from|input folder|given in|located in|reference)\b", ln, re.I)
+  ]
+  for ln in output_lines:
+    for m in _EXPECTED_PATH_RE.finditer(ln):
+      raw = f"{m.group(1)}.{m.group(2)}"
+      if "/inputs/" in raw.lower() or raw.lower().startswith("inputs/"):
+        continue
+      if not raw.startswith("/") and not workdir:
+        continue
+      resolved = raw if raw.startswith("/") else posixpath.normpath(posixpath.join(workdir, raw))
+      if resolved not in seen:
+        seen.add(resolved)
+        found.append(resolved)
+  return found[:20]
+
+
+def check_expected_deliverable_paths(
+    expected_paths: list[str],
+    probe: dict[str, Any],
+) -> list[str]:
+  """Flags explicitly requested paths missing from disk, hinting at misplaced copies."""
+  if not expected_paths:
+    return []
+  present_files = {
+      str(f.get("path")): int(f.get("size", 0))
+      for f in (probe.get("files") or [])
+      if f.get("path")
+  }
+  by_basename: dict[str, list[str]] = {}
+  for path, size in present_files.items():
+    if size > 0:
+      by_basename.setdefault(posixpath.basename(path).lower(), []).append(path)
+
+  issues: list[str] = []
+  for exp in expected_paths:
+    # Skip exact match if present and non-empty.
+    if present_files.get(exp, 0) > 0:
+      continue
+    # Only flag absolute paths (relative names without a known prefix can be ambiguous
+    # if the prompt mentions both a nested subfolder and basename).
+    if not exp.startswith("/"):
+      continue
+    base = posixpath.basename(exp).lower()
+    alts = [p for p in by_basename.get(base, []) if p != exp]
+    if alts:
+      issues.append(
+          f"WRONG OUTPUT PATH: expected {exp}, which does NOT exist on disk! "
+          f"Found {alts[:3]} instead — copy/write the verified deliverables to the exact required path {exp}."
+      )
+    else:
+      issues.append(
+          f"MISSING REQUIRED OUTPUT PATH: {exp} was not found inside the container (or is 0 bytes)."
+      )
+  return issues
 
 # Pure-stdlib Python probe run inside the task container.
 PROBE_SCRIPT = r"""
