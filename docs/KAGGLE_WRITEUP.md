@@ -1,6 +1,6 @@
 # VeriForge AI: A Self-Verifying, Cost-Disciplined Harness for Physical-Engineering's Last Exam
 
-**Code Commit SHA:** `9b5cf67df3800d3d06a1cb50038622d07a1c9da0` *(update to final frozen `git rev-parse HEAD` after committing `artifacts/`)*  
+**Code Commit SHA:** *TBD — currently in active local dev on `feat/gemini-dev-backend` (not merged/frozen; replace with final frozen `git rev-parse HEAD` after committing official `artifacts/`)*  
 **GitHub Repository:** `https://github.com/garvishtandon/VeriForge-AI`  
 **Declared `model_api`:** `google-cloud/gpt-oss-120b` *(update if a different eligible `google-cloud/<id>` model is selected before freezing)*  
 **License:** Apache-2.0  
@@ -71,7 +71,8 @@ Rather than guessing what fails on PLE, we built an isolated local Docker playgr
 | Playground run: reviewer returned `FAIL`, worker ran repair, harness returned unverified draft claiming "all constraints satisfied" | `VERIFORGE_MAX_REPAIR_ROUNDS=1` skipped post-repair checks | Mandatory `phase=post_repair` probe + review; unverified banner on skipped/unparseable/budget exits | `58ddf02` |
 | Playground run: valid CSV passed binary check while duplicating `Selected`, omitting candidates, and skipping rejection reasons | Binary validity does not guarantee table semantics | Added domain-agnostic `semantic_checks.py` + repeated-labeled-candidate & pseudo-row checks | `70b67ce`, `30af164` |
 | Playground run: 11 varied inline `python3 -c` failures reset loop guard | Guard reset on any mutating keyword even when exit code ≠ 0 | SHA-256 workspace-fingerprint reset check + skeleton guard blocking complex inline `python3 -c` retries | `d4c8650` |
-| Cross-platform test & CAD/register audit | Windows `NamedTemporaryFile` lock error; register not surviving compaction; no `.json`/`.ifc`/`.dxf` check | Fixed `TemporaryDirectory` CSV staging; added `.json`/`.ifc`/`.dxf` header probes; wired `/tmp/veriforge_constraints.json` into review + `compact()` | *HEAD* |
+| Cross-platform test & CAD/register audit | Windows `NamedTemporaryFile` lock error; register not surviving compaction; no `.json`/`.ifc`/`.dxf` check | Fixed `TemporaryDirectory` CSV staging; added `.json`/`.ifc`/`.dxf` header probes; wired `/tmp/veriforge_constraints.json` into review + `compact()` | `9b5cf67` |
+| Controlled Gemini vs. Ollama synthetic trace (`0bce9bf`) | Custom wrapper keys in `/tmp/veriforge_constraints.json` silently returned `register=no`; `read_file /tmp/...` wasted a call; `run_independent_review()` bypassed `call_latencies_ms` | Explicit malformed/unrecognized register errors, exact JSON schema + workspace-scoped `read_file` prompt rules, and latency/`reported_models` logging in `run_independent_review()` | *`feat/gemini-dev-backend`* |
 
 ---
 
@@ -90,8 +91,8 @@ To stay competitive on the Stage 2 Pareto frontier:
 ## 7. Validation & Experimental Results
 
 ### Infrastructure Validation (All Verified)
-- **Offline suite (`tests/`):** `55/55` unit, integration, and regression tests pass in `1.22 s`.
-- **Container & kit checks:** `kit validate` PASS (`google-cloud/gpt-oss-120b; egress none`), `kit build` PASS (`115 MiB`), `uid 1000` read-only container PASS, and live `kit check` (`listen` 3 s, `smoke` 84 s, `mcp` 131 s) PASS.
+- **Offline suite (`tests/`):** `65/65` unit, integration, and regression tests pass in `0.109 s`.
+- **Container & kit checks:** `kit validate` PASS (`google-cloud/gpt-oss-120b; egress none`), `kit build` PASS (`115 MiB`, `26 s`, `plebench-serve:dc12558ffef19033`), `uid 1000` read-only container PASS, and live `kit check` (`listen` 3 s, `smoke` 84 s, `mcp` 131 s) PASS.
 - **Live probe execution:** Confirmed `file_probe.py` ran inside the production container during `roof-deck-design` v0.2.
 
 ### Local Smoke Runs vs. Official `google-cloud/<id>` Evaluation
@@ -104,6 +105,15 @@ All completed end-to-end runs so far used local text-only `qwen3:8b` (8 GB VRAM)
 | v0.2 | `roof-deck-design` | `qwen3:8b` (8k) | `0.000` | `730 s` | `136,269 / 119,234 / 30,729` | **`87.5%`** |
 | v0.3 | `wind-diaphragm-shear` | `qwen3:8b` (8k) | *timeout* | `>900 s` | — | — |
 
+### Controlled Synthetic Playground Comparison (Not Official PLE Score)
+
+On commit `0bce9bf` with identical prompt, hardened Docker sandbox (`python:3.12-slim`, `--network none`, `--read-only`), `--max-repair-rounds 2`, and `--max-llm-calls 14` (sanitized evidence in `docs/runs/`):
+
+| Model | Verdict / CSV Check | Runtime | LLM / Tool Calls | Tokens (In / Cached / Out) | Register / `verify.py` |
+|---|---|---|---|---|---|
+| Gemini (`gemini-3.5-flash`) | `PASS` / `[]` | `473.86 s` (`285.73 s` stall on call 5) | `11` / `9` | `43,689 / 2,683 / 2,758` | Custom schema (`register=no`) / Yes |
+| Ollama (`qwen3-8k:latest`) | `PASS` / `[]` | `163.30 s` | `6` / `2` | `7,777 / 5,134 / 6,588` | Not created (`register=no`) / No |
+
 **Official Dev-Set Evaluation (`google-cloud/<id>`, 29 tasks):**  
 `[INSERT REAL METRICS FROM artifacts/ AND eval/run.py results.json — Mean Score, Hard-Gate G=1 Pass Rate, Mean Cost (USD/task), Avg Runtime, and Baseline f655ff0 vs. VeriForge AI Ablation Table. Never fabricate or estimate.]`
 
@@ -113,7 +123,9 @@ All completed end-to-end runs so far used local text-only `qwen3:8b` (8 GB VRAM)
 
 1. **Drawing/image perception depends on the base model:** Text-only models cannot read engineering drawings; pairing VeriForge AI with a multimodal `google-cloud/` model is essential for drawing-heavy tasks.
 2. **In-container document intelligence helper:** `veriforge/doc_intel/` (inventory, revision governance, BM25 retrieval, stdlib DOCX/XLSX extraction) is implemented and unit-tested locally, and can be deployed as an optional `/tmp` helper for large multi-document task folders.
-3. **Full Pareto ablation:** Running matched ablations (`baseline` vs. `VeriForge AI`, `review on/off`, `gpt-oss-120b` vs. `gemini-3.8-flash` / `gemini-3.1-pro-preview`) on the 29 dev tasks will pin down the optimal score-per-dollar point before freezing.
+3. **Telemetry & streaming gaps:** OpenAI-compatible streaming does not populate `reply.model` (`reported_models: []` on both Gemini and Ollama), and `compact()` calls `self.stream()` directly without appending to `call_latencies_ms`.
+4. **Data-use & free-tier API constraints:** Restricted PLE dev tasks are kept off free-tier Gemini until data-use permission is confirmed; free-tier Gemini also showed occasional `503` responses and a `285.73 s` latency spike.
+5. **Full Pareto ablation:** Running matched ablations (`baseline` vs. `VeriForge AI`, `review on/off`, `gpt-oss-120b` vs. `gemini-3.8-flash` / `gemini-3.1-pro-preview`) on the 29 dev tasks will pin down the optimal score-per-dollar point before freezing.
 
 ---
 

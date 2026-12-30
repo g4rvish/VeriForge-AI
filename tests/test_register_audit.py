@@ -146,5 +146,133 @@ class TestConstraintRegisterAudit(unittest.TestCase):
     self.assertIn("Fire separation", injected)
 
 
+  def test_flags_unrecognized_and_empty_register_schemas(self):
+    # Exact custom schema Gemini produced on the synthetic optimization run
+    gemini_custom = json.dumps({
+        "hard_constraints": [{"id": "HC-01", "expression": "Load >= 1000 N"}],
+        "soft_objectives": [{"id": "SO-01", "direction": "minimize"}],
+        "evaluations": [{"design": "Design C", "selected": "yes"}],
+        "selected_design": "Design C",
+    })
+    summary, issues = audit_constraint_register_json(gemini_custom)
+    self.assertIn("UNRECOGNIZED/EMPTY SCHEMA", summary)
+    self.assertIn("hard_constraints", summary)
+    self.assertEqual(len(issues), 1)
+    self.assertIn("CONSTRAINT REGISTER ERROR", issues[0])
+
+    # Empty array/object and scalar JSON must also be flagged, never silently ignored
+    for payload in ("{}", "[]", '{"note": "ok"}', "42", '"text"'):
+      s, err = audit_constraint_register_json(payload)
+      self.assertIn("UNRECOGNIZED/EMPTY SCHEMA", s, payload)
+      self.assertEqual(len(err), 1, payload)
+
+    # Whitespace/empty text stays a silent no-op (file absent/empty handled separately)
+    self.assertEqual(audit_constraint_register_json(""), ("", []))
+    self.assertEqual(audit_constraint_register_json("   \n  "), ("", []))
+
+  def test_system_prompt_formats_cleanly_with_register_and_read_file_rules(self):
+    rendered = harness.SYSTEM.format(workdir="/work", mcp="", minutes=60)
+    self.assertIn('[{"id":"H1"', rendered)
+    self.assertIn("/tmp/veriforge_constraints.json", rendered)
+    self.assertIn("scoped strictly to /work", rendered)
+    self.assertIn("use `bash`", rendered)
+
+  def test_independent_review_records_latency_and_reported_model(self):
+    class _Sess:
+      workdir = "/work"
+      instruction = "Check deliverables."
+      mcp_servers = []
+      limits = {"exec_timeout_sec": 60}
+      final_message = ""
+      logs = []
+
+      def time_left(self):
+        return 1800.0
+
+      async def log(self, text):
+        self.logs.append(text)
+
+      async def usage(self, *a):
+        pass
+
+      async def exec(self, command, timeout_sec=120):
+        if "veriforge_constraints.json" in command:
+          return {"exit_code": 0, "output": "", "timed_out": False}
+        return {
+            "exit_code": 0,
+            "output": json.dumps({"files": [{"path": "/work/out.txt", "size": 10, "ext": ".txt"}], "misplaced": [], "issues": []}),
+            "timed_out": False,
+        }
+
+      async def read_file(self, path):
+        return b""
+
+      async def write_file(self, *a, **k):
+        return 0
+
+    agent = harness.Agent(_Sess())
+
+    class _Reply:
+      text = json.dumps({"verdict": "PASS", "issues": []})
+      finish = "stop"
+      usage = None
+      model = "test-reviewer-model"
+
+    async def fake_stream(messages, tool_choice="none", reserve=None, head=None):
+      await asyncio.sleep(0.01)
+      return _Reply()
+
+    agent.stream = fake_stream
+    verdict, _ = asyncio.run(agent.run_independent_review("Summary"))
+    self.assertEqual(verdict, "PASS")
+    self.assertEqual(len(agent.call_latencies_ms), 1)
+    self.assertGreater(agent.call_latencies_ms[0], 0.0)
+    self.assertIn("test-reviewer-model", agent.reported_models)
+
+  def test_independent_review_records_latency_on_error(self):
+    class _Sess:
+      workdir = "/work"
+      instruction = "Check deliverables."
+      mcp_servers = []
+      limits = {"exec_timeout_sec": 60}
+      final_message = ""
+      logs = []
+
+      def time_left(self):
+        return 1800.0
+
+      async def log(self, text):
+        self.logs.append(text)
+
+      async def usage(self, *a):
+        pass
+
+      async def exec(self, command, timeout_sec=120):
+        if "veriforge_constraints.json" in command:
+          return {"exit_code": 0, "output": "", "timed_out": False}
+        return {
+            "exit_code": 0,
+            "output": json.dumps({"files": [{"path": "/work/out.txt", "size": 10, "ext": ".txt"}], "misplaced": [], "issues": []}),
+            "timed_out": False,
+        }
+
+      async def read_file(self, path):
+        return b""
+
+      async def write_file(self, *a, **k):
+        return 0
+
+    agent = harness.Agent(_Sess())
+
+    async def fail_stream(*a, **k):
+      await asyncio.sleep(0.01)
+      raise asyncio.TimeoutError("simulated timeout")
+
+    agent.stream = fail_stream
+    verdict, _ = asyncio.run(agent.run_independent_review("Summary"))
+    self.assertEqual(verdict, "SKIPPED")
+    self.assertEqual(len(agent.call_latencies_ms), 1)
+    self.assertGreater(agent.call_latencies_ms[0], 0.0)
+
 if __name__ == "__main__":
   unittest.main()

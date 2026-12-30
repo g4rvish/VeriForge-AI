@@ -172,6 +172,12 @@ container, so they are real files of that format.
   draft/superseded revisions with final ones), and record exact source citations (file + page/sheet/cell).
 - Maintain a Constraint Register in /tmp/veriforge_constraints.json separating HARD safety/feasibility
   constraints (G-gate: failing ANY hard constraint caps score at 0.4) from soft optimization objectives.
+  Use a JSON array of objects (do NOT invent custom top-level wrapper keys like `hard_constraints` or
+  `evaluations`), e.g. `[{{"id":"H1","description":"...","type":"hard","status":"PASS","actual":"...","expected":"...","evidence":"solve.py"}}]`
+  (`type`: `"hard"` or `"soft"`; `status`: `"PASS"`, `"FAIL"`, or `"UNVERIFIED"`).
+- `read_file` is scoped strictly to {workdir} — never call `read_file` on paths outside {workdir} (such as
+  `/tmp/veriforge_constraints.json`); use `bash` (e.g., `cat /tmp/veriforge_constraints.json`) instead.
+  Avoid redundant checks like `python3 --version` or re-reading files your script already verified and printed.
 - Before you finish, run a separate Python verification script to independently re-check math, units,
   every hard constraint, missing inputs, and that every deliverable exists, is non-empty, and opens cleanly.
 - If any check fails, repair the solution WITHOUT breaking already-passing hard constraints and re-verify;
@@ -1186,10 +1192,20 @@ class Agent:
             ),
         },
     ]
+    review_t0 = asyncio.get_running_loop().time()
     try:
       reply = await self.stream(review_messages, "none", self.finish_margin)
+      self.call_latencies_ms.append(
+          round((asyncio.get_running_loop().time() - review_t0) * 1000, 1)
+      )
+      reported = getattr(reply, "model", "") or ""
+      if reported and reported not in self.reported_models:
+        self.reported_models.append(str(reported))
       await self.report(reply)
     except (openai.OpenAIError, StreamCut, asyncio.TimeoutError, CutOff) as exc:
+      self.call_latencies_ms.append(
+          round((asyncio.get_running_loop().time() - review_t0) * 1000, 1)
+      )
       reason = f"Reviewer call failed or timed out: {str(exc)[:180]}"
       self.last_verification_verdict = "SKIPPED"
       self.last_verification_details = reason

@@ -4,7 +4,7 @@
 
 > [!IMPORTANT]
 > **Status: Code Hardened & Locally Tested — Official `google-cloud/<id>` Run & `artifacts/` Pending**
-> - **Offline & container verification:** **PASS** (`55/55` unit + integration tests passing in `1.22 s`, `uid 1000` read-only Docker bundle `115 MiB`, live `kit validate`, `kit build`, `kit check` smoke + MCP, and live in-container `file_probe.py` execution).
+> - **Offline & container verification:** **PASS** (`65/65` unit + integration + regression tests passing in `0.109 s`, `uid 1000` read-only Docker bundle `115 MiB` / `plebench-serve:dc12558ffef19033`, live `kit validate`, `kit build`, `kit check` smoke + MCP, and live in-container `file_probe.py` execution).
 > - **Local smoke benchmark (`qwen3:8b`, text-only, 8 GB VRAM):** **`0.000`** across measured runs (used strictly to uncover and fix harness failure modes — up to **87.5%** prompt cache hit rate observed).
 > - **Official competition `artifacts/`:** **Not generated yet.** Before submitting to Kaggle, run `eval/run.py` on an eligible `google-cloud/<id>` model from a frozen commit, validate with `kit artifacts` and `kit check`, and commit `artifacts/` with its matching `manifest.json`. No benchmark scores or artifacts have been fabricated.
 
@@ -79,7 +79,7 @@ VeriForge-AI/
 │   ├── planning/               # schemas.py, planner.py (Kahn topo-sort), calc_tools.py
 │   ├── verification/           # register.py (G-gate + JSON audit), checks.py, file_probe.py, semantic_checks.py, reviewer.py
 │   └── repair/                 # snapshot.py, controller.py, budget.py (BudgetTracker, FileReadCache, BashRepeatGuard)
-├── tests/                      # 55 offline unit + integration + regression tests (zero API cost)
+├── tests/                      # 65 offline unit + integration + regression tests (zero API cost)
 ├── docs/
 │   ├── EVALUATION_PLAN.md      # Official benchmark protocol & failure analysis
 │   └── KAGGLE_WRITEUP.md       # <=2,000-word Kaggle competition writeup draft
@@ -95,10 +95,10 @@ VeriForge-AI/
 
 | Check | Result | Detail |
 |---|---|---|
-| Offline unit + integration + regression tests (`tests/`) | **PASS** | `55/55` tests passing in `1.22 s` (covers `file_probe`, semantic CSV, `BashRepeatGuard`, `ConstraintRegister` audit & compaction survival, post-repair verification, `playground.py`) |
+| Offline unit + integration + regression tests (`tests/`) | **PASS** | `65/65` tests passing in `0.109 s` (covers `file_probe`, semantic CSV, `BashRepeatGuard`, `ConstraintRegister` schema & compaction survival, reviewer latency telemetry, post-repair verification, Gemini backend, `playground.py`) |
 | Production container test (`uid 1000`, `--read-only`) | **PASS** | Real `openai==3.26.1` + `websockets==15.0.1` (`28/28` pre-v0.3 suite) |
 | `kit validate` | **PASS** | `ok: veriforge-ai, google-cloud/gpt-oss-120b; egress none` |
-| `kit build` | **PASS** | `bundle 115 MiB` (0 extra dependency bloat) |
+| `kit build` | **PASS** | `bundle 115 MiB`, `26 s` (`plebench-serve:dc12558ffef19033`; 0 extra dependency bloat) |
 | Live `kit check` (Ollama `qwen3:8b`, RTX 5050) | **PASS** | `listen` 3 s, `smoke` (`hello.txt`, 84 s), `mcp` (`mcp.txt`, 131 s) |
 | Live on-disk `file_probe.py` execution | **PASS** | Fired inside production container at Step 23 of `roof-deck-design` v0.2 |
 
@@ -119,14 +119,30 @@ Subsequent trace-driven hardening (verified offline & in regression tests):
 - `70b67ce` & `30af164` — General semantic optimization CSV validation (candidates, duplicates, summary pseudo-rows, rejection reasons, feasibility & optimality).
 - `d4c8650` — Hardened `BashRepeatGuard`: workspace-fingerprint reset check + blocks varied complex inline `python3 -c` retry loops.
 - `f794932` — Clean separation of `serve.py` (thin WebSocket entrypoint) and `harness.py` (agent logic).
-- Current commit — Cross-platform `TemporaryDirectory` CSV probe fix (Windows + Linux), `.json`/`.ifc`/`.dxf` probe checks, and `/tmp/veriforge_constraints.json` `G`-gate auditing + survival across `compact()`.
+- `9b5cf67` — Cross-platform `TemporaryDirectory` CSV probe fix (Windows + Linux), `.json`/`.ifc`/`.dxf` probe checks, and `/tmp/veriforge_constraints.json` `G`-gate auditing + survival across `compact()`.
+- `feat/gemini-dev-backend` (`ff4832a`, `0bce9bf`, `7d5a9c5`, local HEAD) — Alternative free-tier Gemini dev backend (separate from official `submission.yaml`), preserved sanitized synthetic run evidence in `docs/runs/`, explicit malformed/unrecognized Constraint Register flagging, schema + workspace-scoped `read_file` prompt rules, and latency/`reported_models` tracking in `run_independent_review()`.
+
+### C. Controlled Synthetic Comparison (Docker Playground, Not Official PLE Score)
+
+Exact same commit (`0bce9bf`), prompt, Docker sandbox (`python:3.12-slim`, `--network none`, `--read-only`), `--max-repair-rounds 2`, `--max-llm-calls 14`. Evidence saved in [`docs/runs/`](docs/runs/).
+
+| Metric | Gemini (`gemini-3.5-flash`) | Ollama (`qwen3-8k:latest`) |
+|---|---|---|
+| Verdict / Semantic CSV | **PASS** / `[]` | **PASS** / `[]` |
+| Runtime | `473.86 s` (`188.13 s` excl. `285.73 s` stall) | `163.30 s` |
+| LLM / Tool calls | `11` / `9` | `6` / `2` |
+| Tokens (in / cached / out) | `43,689` / `2,683` / `2,758` | `7,777` / `5,134` / `6,588` |
+| Constraint register / `verify.py` | Wrote custom schema (`register=no` → now flagged) / Yes | Not created (`register=no`) / No |
+| Final-text vs disk CSV fidelity | Exact match | Minor mismatch (`D` shown as `No` in text, blank on disk) |
+
+> **Data-use & submission boundary:** Do **not** send restricted `google/physical-engineerings-last-exam` dev tasks to free-tier Gemini until data-use permissions are confirmed. Official `submission.yaml` remains pinned to `google-cloud/gpt-oss-120b`.
 
 ---
 
 ## Quick Start (Offline, Zero API Cost)
 
 ```bash
-# 1. Run all 55 unit + integration + regression tests
+# 1. Run all 65 unit + integration + regression tests
 python3 -m unittest discover -s tests -v
 
 # 2. Validate submission.yaml without Docker

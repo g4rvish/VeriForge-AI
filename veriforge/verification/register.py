@@ -263,7 +263,16 @@ def audit_constraint_register_json(raw_text: str) -> tuple[str, list[str]]:
         rows.append({"constraint_id": cid, **entry})
 
   if not rows:
-    return ("", [])
+    if isinstance(data, dict):
+      found = f"object with keys {sorted(str(k) for k in data.keys())[:8]}"
+    else:
+      found = f"{type(data).__name__} value"
+    msg = (
+        f"Constraint Register (/tmp/veriforge_constraints.json) has UNRECOGNIZED/EMPTY SCHEMA ({found}). "
+        'Use a JSON array of objects like [{"id":"H1","description":"...","type":"hard","status":"PASS","actual":"...","expected":"...","evidence":"..."}] '
+        '(or {"entries": {...}} / {"constraints": [...]}).'
+    )
+    return (msg, [f"CONSTRAINT REGISTER ERROR: {msg}"])
 
   hard_total = hard_pass = total_pass = 0
   hard_issues: list[str] = []
