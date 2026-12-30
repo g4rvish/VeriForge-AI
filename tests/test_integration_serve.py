@@ -238,6 +238,17 @@ class TestServeIntegration(unittest.TestCase):
     self.assertEqual(agent.effort, {})
     self.assertFalse(agent.drop_effort("does not support thinking"))
 
+  def test_missing_file_returns_error_instead_of_crashing_loop(self):
+    sess = FakeSession()
+    agent = harness.Agent(sess)
+    edit_out = asyncio.run(
+        agent.run_tool("edit_file", {"path": "missing.md", "old_text": "a", "new_text": "b"})
+    )
+    self.assertIn("does not exist", edit_out)
+    self.assertIn("write_file", edit_out)
+    read_out = asyncio.run(agent.run_tool("read_file", {"path": "missing.md"}))
+    self.assertIn("FileNotFoundError", read_out)
+
   def test_serve_entrypoint_exports_harness(self):
     import serve  # noqa: E402
     self.assertIs(serve.Agent, harness.Agent)

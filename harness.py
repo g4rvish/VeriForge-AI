@@ -1818,6 +1818,7 @@ class Agent:
     except (
         AttributeError,
         KeyError,
+        OSError,
         TypeError,
         ValueError,
         RuntimeError,
@@ -1968,7 +1969,10 @@ class Agent:
       Confirmation string or an error message if `old_text` is missing or
       ambiguous.
     """
-    text = (await self.session.read_file(self.path(path))).decode("utf-8")
+    try:
+      text = (await self.session.read_file(self.path(path))).decode("utf-8")
+    except FileNotFoundError:
+      return f"error: {path} does not exist; use write_file to create it."
     count = text.count(old_text) if old_text else 0
     if count == 0:
       return f"error: old_text was not found in {path}"
