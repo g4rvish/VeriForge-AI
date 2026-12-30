@@ -1,6 +1,6 @@
 # VeriForge AI: A Self-Verifying, Cost-Disciplined Harness for Physical-Engineering's Last Exam
 
-**Commit SHA:** `<REPLACE_WITH_EXACT_40_CHAR_GIT_REV_PARSE_HEAD_AFTER_COMMITTING_ARTIFACTS>`  
+**Code Commit SHA:** `9b5cf67df3800d3d06a1cb50038622d07a1c9da0` *(update to final frozen `git rev-parse HEAD` after committing `artifacts/`)*  
 **GitHub Repository:** `https://github.com/garvishtandon/VeriForge-AI`  
 **Declared `model_api`:** `google-cloud/gpt-oss-120b` *(update if a different eligible `google-cloud/<id>` model is selected before freezing)*  
 **License:** Apache-2.0  
