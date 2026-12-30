@@ -4,9 +4,9 @@
 
 > [!IMPORTANT]
 > **Status: Code Hardened & Locally Tested — Official `google-cloud/<id>` Run & `artifacts/` Pending**
-> - **Offline & container verification:** **PASS** (`57/57` unit + integration tests passing in `0.15 s` on WSL 2, `uid 1000` read-only Docker bundle `115 MiB` built in `41 s` — `plebench-serve:d59986075976e8e0`, live `kit validate`, `kit build`, `kit check` smoke + MCP, and live end-to-end Docker playground `PASS`).
-> - **Local smoke benchmark (`qwen3:8b`, text-only, 8 GB VRAM):** **`0.000`** across measured runs (used strictly to uncover and fix harness failure modes — up to **87.5%** prompt cache hit rate observed).
-> - **Official competition `artifacts/`:** **Not generated yet.** Before submitting to Kaggle, run `eval/run.py` on an eligible `google-cloud/<id>` model from a frozen commit, validate with `kit artifacts` and `kit check`, and commit `artifacts/` with its matching `manifest.json`. No benchmark scores or artifacts have been fabricated.
+> - **Offline & container verification:** **PASS** (`60/60` unit + integration tests passing in `0.88 s`, `uid 1000` read-only Docker bundle `115 MiB` built in `41 s` — `plebench-serve:d59986075976e8e0`, live `kit validate`, `kit build`, `kit check` smoke + MCP + cancel, and live end-to-end Docker playground `PASS`).
+> - **Real official PLE verifier score (free-tier `gemini-3.5-flash-lite` dev run):** **`0.071429`** on `roof-deck-design` (`status: ok`, `parse_ok: true`, `register_precision: 1.0`, `O_raw: 0.8172`, `register=yes`, accepted non-empty `artifacts/`, ₹0 spent; `0.000` on local text-only `qwen3:8b` / `qwen2.5:3b`).
+> - **Official 29-task `artifacts/`:** **In progress (1/29 accepted so far)** — never fabricate scores or artifacts. Final submission requires running from a frozen commit and passing `kit artifacts` + `kit check`.
 
 ---
 
@@ -79,7 +79,7 @@ VeriForge-AI/
 │   ├── planning/               # schemas.py, planner.py (Kahn topo-sort), calc_tools.py
 │   ├── verification/           # register.py (G-gate + JSON audit), checks.py, file_probe.py, semantic_checks.py, reviewer.py
 │   └── repair/                 # snapshot.py, controller.py, budget.py (BudgetTracker, FileReadCache, BashRepeatGuard)
-├── tests/                      # 57 offline unit + integration + regression tests (zero API cost)
+├── tests/                      # 60 offline unit + integration + regression tests (zero API cost)
 ├── docs/
 │   ├── EVALUATION_PLAN.md      # Official benchmark protocol & failure analysis
 │   └── KAGGLE_WRITEUP.md       # <=2,000-word Kaggle competition writeup draft
@@ -95,7 +95,7 @@ VeriForge-AI/
 
 | Check | Result | Detail |
 |---|---|---|
-| Offline unit + integration + regression tests (`tests/`) | **PASS** | `57/57` tests passing in `0.149 s` on WSL 2 (`0.654 s` on Windows) — covers `file_probe`, semantic CSV, `BashRepeatGuard`, `ConstraintRegister` audit & compaction survival, post-repair verification, `drop_effort`, missing-file handling, `playground.py` |
+| Offline unit + integration + regression tests (`tests/`) | **PASS** | `60/60` tests passing in `0.880 s` — covers `file_probe` (including explicit output-path checks & JSON/IFC/DXF), semantic CSV, `BashRepeatGuard`, `ConstraintRegister` audit & compaction survival, post-repair verification, `drop_effort`, missing-file handling, `MIN_CALL_INTERVAL_SEC` pacer, `playground.py` |
 | Production container test (`uid 1000`, `--read-only`) | **PASS** | Real `openai==3.26.1` + `websockets==15.0.1` (`28/28` pre-v0.3 suite) |
 | `kit validate` | **PASS** | `ok: veriforge-ai, google-cloud/gpt-oss-120b (gpt-oss 120B); egress none` |
 | `kit build` | **PASS** | `bundle 115 MiB, built in 41 s; serve image plebench-serve:d59986075976e8e0` |
@@ -103,17 +103,20 @@ VeriForge-AI/
 | Live on-disk `file_probe.py` execution | **PASS** | Fired inside production container at Step 23 of `roof-deck-design` v0.2 |
 | Live Docker playground (`qwen2.5:3b`, `--network none --read-only`) | **PASS** | `M = 54.00 kNm` → `report.md` (`43 B`), `file_probe` 0 issues, fresh reviewer JSON `PASS` in `4.80 s` (`2,371` in / `2,032` cached = **`85.7%`** / `132` out, 3 LLM calls) |
 
-### B. Engineering Benchmark Runs — **`0.000` on Local `qwen3:8b` (Harness Debugging Only)**
+### B. Real Official PLE Verifier Runs (All Real, ₹0 Spent)
 
-*(Local smoke tests via `openai-compatible/` — **not** official competition `artifacts/`.)*
+*(Executed via `eval/run.py` with `openai-compatible/` local/free-tier endpoints — keeping `main`'s `submission.yaml` pinned to `google-cloud/gpt-oss-120b`.)*
 
-| Run | Harness | Task (`grading: checks`) | Model & Context | Score | Runtime | Tokens (In / Cached / Out) | Cache Hit | Empirical Finding → Fix |
-|---|---|---|---|---|---|---|---|---|
-| 1 | v0.1 | `data-hall-mep-routing` | `qwen3:8b` (`4096`, `100% GPU`) | `0.000` | `696 s` | `21,760` / `2,619` / `14,062` | `12.0%` | Text-only 8B cannot read 7 PNGs; wrote broken Python via `echo` → explicit `write_file` rule |
-| 2 | v0.1 | `data-hall-mep-routing` | `qwen3-16k` (`16384`, `20% CPU / 80% GPU`) | *timeout* | `>1,800 s` | — | — | CPU spill crippled throughput; halted cleanly by 30-min cap |
-| 3 | v0.1 | `roof-deck-design` | `qwen3-8k` (`8192`, `100% GPU`) | `0.000` | `244 s` | `38,048` / `22,806` / `9,986` | `59.9%` | Fake 163 B plain-text `.xlsx` in `/filesystem/`; blind reviewer missed it → `file_probe.py` (`ab7dd87`) |
-| 4 | v0.2 | `roof-deck-design` | `qwen3-8k` (`8192`, `100% GPU`) | `0.000` | `730 s` | `136,269` / `119,234` / `30,729` | **`87.5%`** | `file_probe.py` fired live; exposed 14× `ls` loop & 0 B `submission.zip` → ZIP audit + `BashRepeatGuard` (`b6d32df`) |
-| 5 | v0.3 | `wind-diaphragm-shear` | `qwen3-8k` (`8192`, `100% GPU`) | *timeout* | `>900 s` | — | — | Exceeded 15-min cap cleanly; zero leaked containers |
+| Run | Harness | Task | Model | Score (`paper_score`) | Grader Detail | Runtime | Tokens (In / Cached / Out) | Cache Hit | Key Finding → Fix |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | v0.1 | `data-hall-mep-routing` | `qwen3:8b` (`4k`) | `0.000` | — | `696 s` | `21,760` / `2,619` / `14,062` | `12.0%` | Text-only 8B cannot read 7 PNGs; wrote broken Python via `echo` → `write_file` rule |
+| 2 | v0.1 | `data-hall-mep-routing` | `qwen3-16k` (`16k`) | *timeout* | — | `>1,800 s` | — | — | CPU spill crippled throughput; halted cleanly by 30-min cap |
+| 3 | v0.1 | `roof-deck-design` | `qwen3-8k` (`8k`) | `0.000` | — | `244 s` | `38,048` / `22,806` / `9,986` | `59.9%` | Fake 163 B plain-text `.xlsx` in `/filesystem/`; blind reviewer missed it → `file_probe.py` (`ab7dd87`) |
+| 4 | v0.2 | `roof-deck-design` | `qwen3-8k` (`8k`) | `0.000` | — | `730 s` | `136,269` / `119,234` / `30,729` | **`87.5%`** | `file_probe.py` fired live; exposed 14× `ls` loop & 0 B `submission.zip` → ZIP audit + `BashRepeatGuard` (`b6d32df`) |
+| 5 | v0.3 | `wind-diaphragm-shear` | `qwen3-8k` (`8k`) | *timeout* | — | `>900 s` | — | — | Exceeded 15-min cap cleanly; zero leaked containers |
+| 6 | `ff57a51` | `roof-deck-design` | `qwen2.5:3b` (Ollama) | `0.000` | `0 files` | `868 s` | `20,223` / `13,942` / `34,484` | `68.9%` | 3B looped 34k output tokens; never wrote `submission.zip` |
+| 7 | `ff57a51` | `roof-deck-design` | `gemini-3.5-flash-lite` | `0.000` | `0 files` (refused) | `590 s` | `2,133,971` / `1,914,142` / `20,023` | **`89.7%`** | Built all real deliverables (`submission.zip` 21 KB) in `/filesystem/output/` instead of nested project folder + `register=no` on grouped JSON → `f1f2b0f` |
+| **8** | **`15ece72`** | **`roof-deck-design`** | **`gemini-3.5-flash-lite`** | **`0.071429`** | **`parse_ok: true`, `O_raw=0.8172`, `prec=1.0`, `recall_h=0.259`, `register=yes`, accepted `artifacts/`** | **`916 s`** | **`2,848,816` / `1,476,075` / `41,798`** | **`51.8%`** | First real non-zero accepted PLE score! Survived 429/503 storms cleanly; entire remaining gap is **constraint recall** (`[h=1]=0` forfeited `0.6 × 0.8172`) |
 
 Subsequent trace-driven hardening (verified offline & in regression tests):
 - `58ddf02` — Mandatory post-repair re-verification; never emits a false `PASS` on unverified/unparseable/budget-stopped runs.
@@ -124,13 +127,15 @@ Subsequent trace-driven hardening (verified offline & in regression tests):
 - `1e82d9b` — Extended `drop_effort()` to auto-drop `reasoning_effort` on non-thinking Ollama models (`"does not support thinking"`).
 - `d8fb72d` — Caught `OSError` in `run_tool()` and missing-file `edit_file()` gracefully (returns actionable `write_file` hint instead of crashing).
 - `1aef5c1` — Omitted `tools` / `tool_choice` on tool-free calls (fixing empty fresh-context reviewer responses on Ollama/small endpoints; prior `qwen2.5:3b` trace with wrong `108 kNm` calculation was honestly flagged `UNVERIFIED / UNPARSEABLE` instead of passing).
+- `f1f2b0f` — Extracted explicit absolute output paths from task instructions (preventing wrong-subfolder `./output/` drops) and added grouped `hard_constraints`/`soft_constraints` JSON support to `audit_constraint_register_json()`.
+- `15ece72` — Added optional `MIN_CALL_INTERVAL_SEC` pacer (default `0`, zero Stage 2 overhead) + `180 s` retry backoff for transient 429/503 spikes.
 
 ---
 
 ## Quick Start (Offline, Zero API Cost)
 
 ```bash
-# 1. Run all 57 unit + integration + regression tests
+# 1. Run all 60 unit + integration + regression tests
 python3 -m unittest discover -s tests -v
 
 # 2. Validate submission.yaml without Docker

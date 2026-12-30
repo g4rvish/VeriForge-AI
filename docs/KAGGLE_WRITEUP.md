@@ -1,6 +1,6 @@
 # VeriForge AI: A Self-Verifying, Cost-Disciplined Harness for Physical-Engineering's Last Exam
 
-**Code Commit SHA:** `1aef5c135656d9d642c10ef1bf9f35f987000596` *(update to final frozen `git rev-parse HEAD` after committing `artifacts/`)*  
+**Code Commit SHA:** `15ece72ce89a4b42c1ee559e4e0eb4eecdefe5c1` *(update to final frozen `git rev-parse HEAD` after committing `artifacts/`)*  
 **GitHub Repository:** `https://github.com/garvishtandon/VeriForge-AI`  
 **Declared `model_api`:** `google-cloud/gpt-oss-120b` *(update if a different eligible `google-cloud/<id>` model is selected before freezing)*  
 **License:** Apache-2.0  
@@ -73,6 +73,7 @@ Rather than guessing what fails on PLE, we built an isolated local Docker playgr
 | Playground run: 11 varied inline `python3 -c` failures reset loop guard | Guard reset on any mutating keyword even when exit code ≠ 0 | SHA-256 workspace-fingerprint reset check + skeleton guard blocking complex inline `python3 -c` retries | `d4c8650` |
 | Cross-platform test & CAD/register audit | Windows `NamedTemporaryFile` lock error; register not surviving compaction; no `.json`/`.ifc`/`.dxf` check | Fixed `TemporaryDirectory` CSV staging; added `.json`/`.ifc`/`.dxf` header probes; wired `/tmp/veriforge_constraints.json` into review + `compact()` | `9b5cf67` |
 | WSL 2 playground (`qwen2.5:3b`): 400 `"does not support thinking"`, `FileNotFoundError` crash on `edit_file`, empty reviewer response | `drop_effort()` missed Ollama wording; `run_tool()` didn't catch `OSError`; `tools` sent with `tool_choice="none"` | Broadened `drop_effort()`, caught `OSError` + clear `write_file` hint, omitted `tools` on tool-free review calls | `1e82d9b`, `d8fb72d`, `1aef5c1` |
+| Real `roof-deck-design` (`gemini-3.5-flash-lite`): built all 4 real deliverables (`submission.zip` 21 KB) but scored `0.000` (refused) | Wrote `/filesystem/output/submission.zip` instead of nested project folder; `register=no` skipped `{"hard_constraints": [...]}` | Explicit absolute output-path audit (`file_probe.py`), grouped register JSON support (`register.py`), optional `MIN_CALL_INTERVAL_SEC` pacer + `180 s` retry backoff | `f1f2b0f`, `15ece72` |
 
 ---
 
@@ -91,22 +92,26 @@ To stay competitive on the Stage 2 Pareto frontier:
 ## 7. Validation & Experimental Results
 
 ### Infrastructure Validation (All Verified)
-- **Offline suite (`tests/`):** `57/57` unit, integration, and regression tests pass in `0.149 s` on WSL 2 (`0.654 s` on Windows).
-- **Container & kit checks:** `kit validate` PASS (`ok: veriforge-ai, google-cloud/gpt-oss-120b (gpt-oss 120B); egress none`), `kit build` PASS (`bundle 115 MiB, built in 41 s; plebench-serve:d59986075976e8e0`), `uid 1000` read-only container PASS, and live `kit check` (`listen` 3 s, `smoke` 84 s, `mcp` 131 s) PASS.
-- **Live Docker playground (`qwen2.5:3b`, `--network none --read-only`):** Verified both failure refusal (hallucinated `108 kNm` with blank reviewer → blocked as `UNVERIFIED / UNPARSEABLE` in `5.79 s`, `73.3%` cache hit) and clean pass after `1aef5c1` (`54.00 kNm` saved to `/work/report.md`, `file_probe` 0 issues, fresh-context reviewer JSON `PASS` in `4.80 s`, **`85.7%` cache hit**).
+- **Offline suite (`tests/`):** `60/60` unit, integration, and regression tests pass in `0.880 s`.
+- **Container & kit checks:** `kit validate` PASS (`ok: veriforge-ai, google-cloud/gpt-oss-120b (gpt-oss 120B); egress none`), `kit build` PASS (`bundle 115 MiB, built in 41 s; plebench-serve:d59986075976e8e0`), `uid 1000` read-only container PASS, and live `kit check` (`listen`, `smoke`, `cancel`) PASS.
+- **Live Docker playground (`qwen2.5:3b`, `--network none --read-only`):** Verified both failure refusal (`108 kNm` blank reviewer → `UNVERIFIED / UNPARSEABLE`, `5.79 s`) and clean pass after `1aef5c1` (`54.00 kNm` → `/work/report.md`, reviewer JSON `PASS`, `4.80 s`, **`85.7%` cache hit**).
 
-### Local Smoke Runs vs. Official `google-cloud/<id>` Evaluation
-All completed end-to-end runs so far used local text-only `qwen3:8b` (8 GB VRAM) strictly for trace debugging and scored **`0.000`** (a text-only 8B model cannot inspect engineering drawing PNGs or reliably construct complex OOXML/IFC artifacts):
+### Real Official PLE Verifier Results (Free-Tier / Local, ₹0 Spent)
 
-| Run | Task | Model | Score | Runtime | Tokens (In / Cached / Out) | Cache Hit |
+| Run | Task | Model | Score (`paper_score`) | Runtime | Tokens (In / Cached / Out) | Cache Hit |
 |---|---|---|---|---|---|---|
 | v0.1 | `data-hall-mep-routing` | `qwen3:8b` (4k) | `0.000` | `696 s` | `21,760 / 2,619 / 14,062` | `12.0%` |
-| v0.1 | `roof-deck-design` | `qwen3:8b` (8k) | `0.000` | `244 s` | `38,048 / 22,806 / 9,986` | `59.9%` |
-| v0.2 | `roof-deck-design` | `qwen3:8b` (8k) | `0.000` | `730 s` | `136,269 / 119,234 / 30,729` | **`87.5%`** |
-| v0.3 | `wind-diaphragm-shear` | `qwen3:8b` (8k) | *timeout* | `>900 s` | — | — |
+| v0.2 | `roof-deck-design` | `qwen3-8k` (8k) | `0.000` | `730 s` | `136,269 / 119,234 / 30,729` | **`87.5%`** |
+| `ff57a51` | `roof-deck-design` | `qwen2.5:3b` | `0.000` (`0 files`) | `868 s` | `20,223 / 13,942 / 34,484` | `68.9%` |
+| `ff57a51` | `roof-deck-design` | `gemini-3.5-flash-lite` | `0.000` (`0 files`, wrong dir) | `590 s` | `2,133,971 / 1,914,142 / 20,023` | **`89.7%`** |
+| **`15ece72`** | **`roof-deck-design`** | **`gemini-3.5-flash-lite`** | **`0.071429`** (`ok`, accepted `artifacts/`) | **`916 s`** | **`2,848,816 / 1,476,075 / 41,798`** | **`51.8%`** |
 
-**Official Dev-Set Evaluation (`google-cloud/<id>`, 29 tasks):**  
-`[INSERT REAL METRICS FROM artifacts/ AND eval/run.py results.json — Mean Score, Hard-Gate G=1 Pass Rate, Mean Cost (USD/task), Avg Runtime, and Baseline f655ff0 vs. VeriForge AI Ablation Table. Never fabricate or estimate.]`
+**Diagnostic Breakdown of `roof-deck-design` (`15ece72`, `paper_score.json` & `metrics.json`):**
+- `veriforge probe`: `files=41, issues=0, register=yes`; `veriforge review`: `PASS` (`139` requests, survived 429/503 spikes cleanly).
+- **`parse_ok: true`**, **`register_precision: 1.0`** (`31` constraints filed, **`0` wrong**), **`O_raw: 0.8172`** (raw design objective already reached 81.7% of optimum!).
+- **Core insight:** `mean_p = 0.1786`, `register_recall_hard = 0.259`, `feasible_all = false` (`grader_reward = 0.012755`). The entire gap between **`0.071`** and **`~0.56+`** on this single run came from **hard-constraint recall** — not broken formatting or poor optimization — because `[h=1]` dropped to `0` and forfeited `0.6 × 0.8172 = 0.490` points.
+
+**Remaining Dev-Set Expansion:** 1/29 tasks accepted so far (`[INSERT FULL 29-TASK results.json SUMMARY ONCE COMPLETED — NEVER FABRICATE.]`).
 
 ---
 
