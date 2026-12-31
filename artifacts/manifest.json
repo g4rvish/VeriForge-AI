@@ -1,14 +1,60 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-31T14:05:37Z",
+  "created": "2026-12-31T18:40:23Z",
   "harness": {
     "name": "veriforge-ai",
     "model_api": "openai-compatible/gemini-3.1-flash-lite",
-    "tree": null,
-    "files": null,
-    "commit": null,
-    "dirty": false
+    "tree": "ceb77a22f7b299ff9108f7957b01c7b495ffae6c27e6e4343a557a6fdd32e417",
+    "files": {
+      ".gitignore": "100644 fda3ba9bfb473fac576abce66431240652b74131",
+      "CONTRIBUTING.md": "100644 c7ed70aab513486b054771eef7cdfd2f4808cb16",
+      "LICENSE": "100644 261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+      "README.md": "100644 b8e3c1c3330163027c56810670f3ca5e6ff99baa",
+      "docs/EVALUATION_PLAN.md": "100644 15ddbb227689bdbbd406bdb585d4850a9d1d8d0a",
+      "docs/KAGGLE_WRITEUP.md": "100644 fdc0ed51bed77da8efa3f982d65d9d01e002a6de",
+      "harness.py": "100644 87245593fb844067fbeb972fb1404577a2c413fe",
+      "requirements.txt": "100644 13ba6dbe5a230d71da63dd42ee49e86f580056dc",
+      "scripts/playground.py": "100755 afbc76d0ba2bef1ecff7bbe52f82aa34aeaf1bd6",
+      "serve.py": "100644 7e075101e78dd373757fdb53ef91586dce8c078c",
+      "submission.yaml": "100644 a8c7713bf9c4f7c7a5de3284fe7f72e407ac7bbe",
+      "taskbridge.py": "100644 26cc3d6cf8dbcaed859731ce9a6881f4ca8bfe40",
+      "tests/test_bash_guard_regression.py": "100644 a467bfc00c6ad151b91881cafe72f45bb81203a2",
+      "tests/test_budget.py": "100644 36d4147d7c04a7091b9b9d273f1afcfb10100159",
+      "tests/test_doc_intel_extract_retrieve.py": "100644 a9d629c21b15100a5fc3866f25107a1014a41e87",
+      "tests/test_doc_intel_inventory.py": "100644 431a9d834ffda9152d34a9e2190860cee26c0d62",
+      "tests/test_file_probe.py": "100644 d11335e385d5d43056e482b54eb2b6e6eca17c17",
+      "tests/test_integration_serve.py": "100644 f2e860517a1888692b06bd1bfd9a0d7d0804eed4",
+      "tests/test_planning.py": "100644 39e81b711d77a0ec9f7cc5af82a8b1ba3d652956",
+      "tests/test_playground.py": "100644 ebe7d546beca9fd6bb48544286c80a2666de73f0",
+      "tests/test_register_audit.py": "100644 88d15f187793b5837855f7295b6ea3f1c91985c4",
+      "tests/test_repair.py": "100644 8adb6ed974d327f5d60fd537b41f9994192596c2",
+      "tests/test_semantic_checks.py": "100644 abd5e337696dddd21dfbf5f9e242bef67d9266bd",
+      "tests/test_verification.py": "100644 bcdb2047a1b6d102ae8b6e0941cb995059f42bda",
+      "tests/test_verification_loop_regression.py": "100644 d111220474fc667a83d84ee20150f460c38c052e",
+      "veriforge/__init__.py": "100755 76b6997e79101271a931877956ffba34ef891f9e",
+      "veriforge/doc_intel/__init__.py": "100644 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "veriforge/doc_intel/extractors.py": "100644 d598ae9e05624251ddfcd3e3949e97ef66f770ea",
+      "veriforge/doc_intel/inventory.py": "100644 bcf0697dbb07d095e079bc1a98e7959e1eaac708",
+      "veriforge/doc_intel/provenance.py": "100644 921831b1f59c75d6834492b511e2a2283d11e10a",
+      "veriforge/doc_intel/retrieval.py": "100644 0b579ce71e64d146a8e01d9ac5b5fe3099b9c0e7",
+      "veriforge/planning/__init__.py": "100644 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "veriforge/planning/calc_tools.py": "100644 d7f0c656f5646d21c8ad45e296aeb998aab2bb26",
+      "veriforge/planning/planner.py": "100644 fbef2b78aeefbd6d954e001b92e919275a60ad19",
+      "veriforge/planning/schemas.py": "100644 35b4b21a018e60eea619a9af5304ee40847a4a22",
+      "veriforge/repair/__init__.py": "100644 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "veriforge/repair/budget.py": "100644 46ccca90987a7d93a468e679901fea349d104866",
+      "veriforge/repair/controller.py": "100644 f3b0c370110e8daa7f2dade1126164859f415e5e",
+      "veriforge/repair/snapshot.py": "100644 8546c9888af3f41872034407850b906b745d3881",
+      "veriforge/verification/__init__.py": "100644 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "veriforge/verification/checks.py": "100644 e071643f64fcd09f797b419101c6169ebfeb2090",
+      "veriforge/verification/file_probe.py": "100644 9973f17e58f51ee33fe8cdf3f8ce19098173b68c",
+      "veriforge/verification/register.py": "100644 8b4fdf16028246bed01f488e2fa12d09062e0fc0",
+      "veriforge/verification/reviewer.py": "100644 75a63cd898634cc80abee90086c5da44d6716d73",
+      "veriforge/verification/semantic_checks.py": "100644 9a7cda1a1770e308d3b332afacb0de80c0bdebbd"
+    },
+    "commit": "1e179a929ae58dbea8b8113ced6e4f20435822ab",
+    "dirty": true
   },
   "tasks": {
     "cooling-water-flush-plan": {
@@ -201,20 +247,6 @@
       "deleted": [],
       "skipped": []
     },
-    "roof-deck-design": {
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "veriforge-ai-20261230-115841",
-      "trial": "roof-deck-design__SdDEqUX",
-      "ended": "ok",
-      "reward": 0.071429,
-      "tree": "4b4e9f0ec51c8758fc3805b2db85672bd0390ca57c0f13c21a270dcff8ca5124",
-      "files": {
-        "filesystem/final_batch4__structural_task7_roof_deck_design__blind/output/submission.zip": "e00361e2bdd0dda4d384b2045d580cc277197bde"
-      },
-      "final_message": "6030b8f2812e9f96a9a8c16a09e263de3dd0c458",
-      "deleted": [],
-      "skipped": []
-    },
     "seismic-diaphragm-shear": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "veriforge-ai-20261231-061649",
@@ -305,16 +337,30 @@
       "skipped": []
     },
     "lv-cable-sizing": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "veriforge-free-gemini31flas-lv-cable-sizing-20261231-115919",
       "trial": "lv-cable-sizing__pwMTFM7",
       "ended": "ok; graded again from its deliverables",
       "reward": 0.010909,
       "tree": null,
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "filesystem/electrical__lv_cable_sizing__blind/output/submission.zip": "0e3586382c94877e784a3081e2cdc9181521000a"
       },
       "final_message": "2b301de6e3007f8f4c7e28685ff5c3e5d2eaf7fc",
+      "deleted": [],
+      "skipped": []
+    },
+    "roof-deck-design": {
+      "run": "veriforge-ai-20261231-171739",
+      "trial": "roof-deck-design__eRaQpae",
+      "ended": "ok",
+      "reward": 0.095238,
+      "tree": "ceb77a22f7b299ff9108f7957b01c7b495ffae6c27e6e4343a557a6fdd32e417",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__structural_task7_roof_deck_design__blind/output/submission.zip": "63285861c700d50d05509f9b16145c2d7c8bfda5"
+      },
+      "final_message": "a9ed88310a104605b116186d6887c3773adde9a6",
       "deleted": [],
       "skipped": []
     }
