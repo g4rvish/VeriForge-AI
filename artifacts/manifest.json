@@ -39,6 +39,20 @@
       "deleted": [],
       "skipped": []
     },
+    "data-hall-device-takeoff": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "veriforge-free-gemini31flas-data-hall-device-takeoff-20261231-114157",
+      "trial": "data-hall-device-takeoff__bQj9FyJ",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": null,
+      "files": {
+        "filesystem/final_batch4__electrical_task17_ec_0205_d100__blind/output/submission.zip": "f15face8645b21431f0aa275842e14416b5baaad"
+      },
+      "final_message": "695896bbe0a4b43025673384fb24f53334121120",
+      "deleted": [],
+      "skipped": []
+    },
     "data-hall-mep-routing": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "veriforge-free-data-hall-mep-routing-20261231-104140",
@@ -50,6 +64,34 @@
         "app/files/dc_model__hall_seed000_d000__mep_routing/output/solution.py": "f4a3d964d045a6986036a9a52804bd06d2b01ae6"
       },
       "final_message": "66ac339a39b6469f187f046787862658de7fd454",
+      "deleted": [],
+      "skipped": []
+    },
+    "data-hall-mep-routing-offset": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "veriforge-free-gemini31flas-data-hall-mep-routing-offset-20261231-113408",
+      "trial": "data-hall-mep-routing-offset__LekTsZQ",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": null,
+      "files": {
+        "app/files/dc_model__hall_seed005_d100__mep_routing/output/solution.py": "b4a5f794a97bc46f51a8751a52c52c2f05027c9c"
+      },
+      "final_message": "431f7c0035729399ddfe118249c501249681dc2f",
+      "deleted": [],
+      "skipped": []
+    },
+    "division-26-specifications": {
+      "run": "veriforge-free-gemini31flas-division-26-specifications-20261231-114648",
+      "trial": "division-26-specifications__LHNWWfF",
+      "ended": "ok",
+      "reward": 0.069927,
+      "tree": null,
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__electrical_task8_electrical_specs__blind/output/submission.zip": "77c1d0eb5064f77e2dd3304e602229dc1db64a51"
+      },
+      "final_message": "41b42a828e9e5114c313f5a064891ec7188b190b",
       "deleted": [],
       "skipped": []
     },
@@ -142,6 +184,20 @@
         "app/files/verify_water_budget_v3.py": "0fbbe14822853cfdaa6b18f7f6047e9ea8a80db3"
       },
       "final_message": "4d4cf308c5b8501520fded913bce5f6c2b99ded5",
+      "deleted": [],
+      "skipped": []
+    },
+    "mv-conveyance-study": {
+      "run": "veriforge-ai-20261231-113022",
+      "trial": "mv-conveyance-study__uFQQBiC",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "7f7bd77db5584c3251d046fffbd2ec269b71c92432d2913c37e43f4cae903a5a",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__electrical_task12_conveyance_study__blind/output/submission.zip": "3b401bb5fb2cfe1300c5f9fed4d6dc10247ee941"
+      },
+      "final_message": "1ecfb45ffb173fb7f73d65b216a0c022ee3230db",
       "deleted": [],
       "skipped": []
     },
@@ -245,48 +301,6 @@
         "filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/submission.zip": "e66d86b9f06a1eae93cae14ce891cd322cdd7194"
       },
       "final_message": "a4f266fe155c5b89ca331f7d1d1ed6eb50e75101",
-      "deleted": [],
-      "skipped": []
-    },
-    "data-hall-mep-routing-offset": {
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "veriforge-free-gemini31flas-data-hall-mep-routing-offset-20261231-113408",
-      "trial": "data-hall-mep-routing-offset__LekTsZQ",
-      "ended": "ok",
-      "reward": 0.0,
-      "tree": null,
-      "files": {
-        "app/files/dc_model__hall_seed005_d100__mep_routing/output/solution.py": "b4a5f794a97bc46f51a8751a52c52c2f05027c9c"
-      },
-      "final_message": "431f7c0035729399ddfe118249c501249681dc2f",
-      "deleted": [],
-      "skipped": []
-    },
-    "data-hall-device-takeoff": {
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "veriforge-free-gemini31flas-data-hall-device-takeoff-20261231-114157",
-      "trial": "data-hall-device-takeoff__bQj9FyJ",
-      "ended": "ok",
-      "reward": 0.0,
-      "tree": null,
-      "files": {
-        "filesystem/final_batch4__electrical_task17_ec_0205_d100__blind/output/submission.zip": "f15face8645b21431f0aa275842e14416b5baaad"
-      },
-      "final_message": "695896bbe0a4b43025673384fb24f53334121120",
-      "deleted": [],
-      "skipped": []
-    },
-    "division-26-specifications": {
-      "run": "veriforge-free-gemini31flas-division-26-specifications-20261231-114648",
-      "trial": "division-26-specifications__LHNWWfF",
-      "ended": "ok",
-      "reward": 0.069927,
-      "tree": null,
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "files": {
-        "filesystem/final_batch4__electrical_task8_electrical_specs__blind/output/submission.zip": "77c1d0eb5064f77e2dd3304e602229dc1db64a51"
-      },
-      "final_message": "41b42a828e9e5114c313f5a064891ec7188b190b",
       "deleted": [],
       "skipped": []
     }
