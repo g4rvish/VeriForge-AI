@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-31T11:46:47Z",
+  "created": "2026-12-31T11:59:19Z",
   "harness": {
     "name": "veriforge-ai",
     "model_api": "openai-compatible/gemini-3.1-flash-lite",
@@ -263,16 +263,30 @@
       "skipped": []
     },
     "data-hall-device-takeoff": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "veriforge-free-gemini31flas-data-hall-device-takeoff-20261231-114157",
       "trial": "data-hall-device-takeoff__bQj9FyJ",
       "ended": "ok",
       "reward": 0.0,
       "tree": null,
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "filesystem/final_batch4__electrical_task17_ec_0205_d100__blind/output/submission.zip": "f15face8645b21431f0aa275842e14416b5baaad"
       },
       "final_message": "695896bbe0a4b43025673384fb24f53334121120",
+      "deleted": [],
+      "skipped": []
+    },
+    "division-26-specifications": {
+      "run": "veriforge-free-gemini31flas-division-26-specifications-20261231-114648",
+      "trial": "division-26-specifications__LHNWWfF",
+      "ended": "ok",
+      "reward": 0.069927,
+      "tree": null,
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__electrical_task8_electrical_specs__blind/output/submission.zip": "77c1d0eb5064f77e2dd3304e602229dc1db64a51"
+      },
+      "final_message": "41b42a828e9e5114c313f5a064891ec7188b190b",
       "deleted": [],
       "skipped": []
     }
