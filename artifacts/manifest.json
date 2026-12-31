@@ -11,45 +11,59 @@
     "dirty": false
   },
   "tasks": {
-    "roof-deck-design": {
+    "cooling-water-flush-plan": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "veriforge-ai-20261230-115841",
-      "trial": "roof-deck-design__SdDEqUX",
+      "run": "veriforge-free-cooling-water-flush-plan-20261231-105154",
+      "trial": "cooling-water-flush-plan__6ffiAJX",
       "ended": "ok",
-      "reward": 0.071429,
-      "tree": "4b4e9f0ec51c8758fc3805b2db85672bd0390ca57c0f13c21a270dcff8ca5124",
+      "reward": 0.077778,
+      "tree": null,
       "files": {
-        "filesystem/final_batch4__structural_task7_roof_deck_design__blind/output/submission.zip": "e00361e2bdd0dda4d384b2045d580cc277197bde"
+        "filesystem/final_batch4__mechanical_task5_pcw_flush_mop__blind/output/submission.zip": "1958b7dd8689a67d4b5a87005a3ab4b0778f54fa"
       },
-      "final_message": "6030b8f2812e9f96a9a8c16a09e263de3dd0c458",
+      "final_message": "86e1f4dcacf0eaaab3b77eac3e21d38ae2400cd8",
       "deleted": [],
       "skipped": []
     },
-    "wind-diaphragm-shear": {
+    "data-center-site-model": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "veriforge-ai-20261231-060204",
-      "trial": "wind-diaphragm-shear__CcGi4nZ",
+      "run": "veriforge-ai-20261231-092259",
+      "trial": "data-center-site-model__EEVyMef",
       "ended": "ok",
       "reward": 0.0,
       "tree": "4b4e9f0ec51c8758fc3805b2db85672bd0390ca57c0f13c21a270dcff8ca5124",
       "files": {
-        "filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/submission.zip": "e66d86b9f06a1eae93cae14ce891cd322cdd7194"
+        "app/files/frontier__DCBim__p6_002/submission/model.ifc": "83c1994b2dec30ea5e04e512a6b8f830f08cd39d"
       },
-      "final_message": "a4f266fe155c5b89ca331f7d1d1ed6eb50e75101",
+      "final_message": "e45d98c0ce08c1b4da4f3e489edb7d46ad7b3a7f",
       "deleted": [],
       "skipped": []
     },
-    "seismic-diaphragm-shear": {
+    "data-hall-mep-routing": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "veriforge-ai-20261231-061649",
-      "trial": "seismic-diaphragm-shear__HFtVDGg",
+      "run": "veriforge-free-data-hall-mep-routing-20261231-104140",
+      "trial": "data-hall-mep-routing__jYzrLkY",
       "ended": "ok",
-      "reward": 0.082353,
-      "tree": "4b4e9f0ec51c8758fc3805b2db85672bd0390ca57c0f13c21a270dcff8ca5124",
+      "reward": 0.0,
+      "tree": null,
       "files": {
-        "filesystem/final_batch4__structural_task6_seismic_diaphragm_shear__blind/output/submission.zip": "24fa9bdf50ac5b667259e828e7fccfb5d7faf10c"
+        "app/files/dc_model__hall_seed000_d000__mep_routing/output/solution.py": "f4a3d964d045a6986036a9a52804bd06d2b01ae6"
       },
-      "final_message": "5b3dd02e44f483bea4bac75d2691dfc65bdae02c",
+      "final_message": "66ac339a39b6469f187f046787862658de7fd454",
+      "deleted": [],
+      "skipped": []
+    },
+    "foundation-strategy": {
+      "run": "veriforge-ai-20261231-111003",
+      "trial": "foundation-strategy__JQzfFEN",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "7f7bd77db5584c3251d046fffbd2ec269b71c92432d2913c37e43f4cae903a5a",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/dc_structural__foundation_strategy__blind/output/submission.zip": "37e7761f7011312d44221da0a09771dc89c49d7a"
+      },
+      "final_message": "4b5e17f187cfca0359595fc379efbf587ac5a21f",
       "deleted": [],
       "skipped": []
     },
@@ -67,17 +81,17 @@
       "deleted": [],
       "skipped": []
     },
-    "data-center-site-model": {
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "veriforge-ai-20261231-092259",
-      "trial": "data-center-site-model__EEVyMef",
+    "heat-rejection-life-cycle-cost": {
+      "run": "veriforge-free-31fl-heat-rejection-life-cycle-cost-20261231-112546",
+      "trial": "heat-rejection-life-cycle-cost__58BpdYm",
       "ended": "ok",
       "reward": 0.0,
-      "tree": "4b4e9f0ec51c8758fc3805b2db85672bd0390ca57c0f13c21a270dcff8ca5124",
+      "tree": null,
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
-        "app/files/frontier__DCBim__p6_002/submission/model.ifc": "83c1994b2dec30ea5e04e512a6b8f830f08cd39d"
+        "filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip": "2fd226c29cfc10f1873b976df4714bc84a20a089"
       },
-      "final_message": "e45d98c0ce08c1b4da4f3e489edb7d46ad7b3a7f",
+      "final_message": "b9ef666f7707bed159f1f77099a4f8f7fb2c8780",
       "deleted": [],
       "skipped": []
     },
@@ -131,31 +145,31 @@
       "deleted": [],
       "skipped": []
     },
-    "cooling-water-flush-plan": {
+    "roof-deck-design": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "veriforge-free-cooling-water-flush-plan-20261231-105154",
-      "trial": "cooling-water-flush-plan__6ffiAJX",
+      "run": "veriforge-ai-20261230-115841",
+      "trial": "roof-deck-design__SdDEqUX",
       "ended": "ok",
-      "reward": 0.077778,
-      "tree": null,
+      "reward": 0.071429,
+      "tree": "4b4e9f0ec51c8758fc3805b2db85672bd0390ca57c0f13c21a270dcff8ca5124",
       "files": {
-        "filesystem/final_batch4__mechanical_task5_pcw_flush_mop__blind/output/submission.zip": "1958b7dd8689a67d4b5a87005a3ab4b0778f54fa"
+        "filesystem/final_batch4__structural_task7_roof_deck_design__blind/output/submission.zip": "e00361e2bdd0dda4d384b2045d580cc277197bde"
       },
-      "final_message": "86e1f4dcacf0eaaab3b77eac3e21d38ae2400cd8",
+      "final_message": "6030b8f2812e9f96a9a8c16a09e263de3dd0c458",
       "deleted": [],
       "skipped": []
     },
-    "data-hall-mep-routing": {
+    "seismic-diaphragm-shear": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "veriforge-free-data-hall-mep-routing-20261231-104140",
-      "trial": "data-hall-mep-routing__jYzrLkY",
+      "run": "veriforge-ai-20261231-061649",
+      "trial": "seismic-diaphragm-shear__HFtVDGg",
       "ended": "ok",
-      "reward": 0.0,
-      "tree": null,
+      "reward": 0.082353,
+      "tree": "4b4e9f0ec51c8758fc3805b2db85672bd0390ca57c0f13c21a270dcff8ca5124",
       "files": {
-        "app/files/dc_model__hall_seed000_d000__mep_routing/output/solution.py": "f4a3d964d045a6986036a9a52804bd06d2b01ae6"
+        "filesystem/final_batch4__structural_task6_seismic_diaphragm_shear__blind/output/submission.zip": "24fa9bdf50ac5b667259e828e7fccfb5d7faf10c"
       },
-      "final_message": "66ac339a39b6469f187f046787862658de7fd454",
+      "final_message": "5b3dd02e44f483bea4bac75d2691dfc65bdae02c",
       "deleted": [],
       "skipped": []
     },
@@ -220,17 +234,17 @@
       "deleted": [],
       "skipped": []
     },
-    "heat-rejection-life-cycle-cost": {
-      "run": "veriforge-free-31fl-heat-rejection-life-cycle-cost-20261231-112546",
-      "trial": "heat-rejection-life-cycle-cost__58BpdYm",
+    "wind-diaphragm-shear": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "veriforge-ai-20261231-060204",
+      "trial": "wind-diaphragm-shear__CcGi4nZ",
       "ended": "ok",
       "reward": 0.0,
-      "tree": null,
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "tree": "4b4e9f0ec51c8758fc3805b2db85672bd0390ca57c0f13c21a270dcff8ca5124",
       "files": {
-        "filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip": "2fd226c29cfc10f1873b976df4714bc84a20a089"
+        "filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/submission.zip": "e66d86b9f06a1eae93cae14ce891cd322cdd7194"
       },
-      "final_message": "b9ef666f7707bed159f1f77099a4f8f7fb2c8780",
+      "final_message": "a4f266fe155c5b89ca331f7d1d1ed6eb50e75101",
       "deleted": [],
       "skipped": []
     }
