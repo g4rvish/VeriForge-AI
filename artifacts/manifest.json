@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-31T11:23:10Z",
+  "created": "2026-12-31T11:49:34Z",
   "harness": {
     "name": "veriforge-ai",
     "model_api": "openai-compatible/gemini-3.1-flash-lite",
@@ -178,16 +178,30 @@
       "skipped": []
     },
     "foundation-strategy": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "veriforge-ai-20261231-111003",
       "trial": "foundation-strategy__JQzfFEN",
       "ended": "ok",
       "reward": 0.0,
       "tree": "7f7bd77db5584c3251d046fffbd2ec269b71c92432d2913c37e43f4cae903a5a",
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "filesystem/dc_structural__foundation_strategy__blind/output/submission.zip": "37e7761f7011312d44221da0a09771dc89c49d7a"
       },
       "final_message": "4b5e17f187cfca0359595fc379efbf587ac5a21f",
+      "deleted": [],
+      "skipped": []
+    },
+    "mv-conveyance-study": {
+      "run": "veriforge-ai-20261231-113022",
+      "trial": "mv-conveyance-study__uFQQBiC",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "7f7bd77db5584c3251d046fffbd2ec269b71c92432d2913c37e43f4cae903a5a",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__electrical_task12_conveyance_study__blind/output/submission.zip": "3b401bb5fb2cfe1300c5f9fed4d6dc10247ee941"
+      },
+      "final_message": "1ecfb45ffb173fb7f73d65b216a0c022ee3230db",
       "deleted": [],
       "skipped": []
     }
