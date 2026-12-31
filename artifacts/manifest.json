@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-31T11:59:19Z",
+  "created": "2026-12-31T14:05:37Z",
   "harness": {
     "name": "veriforge-ai",
     "model_api": "openai-compatible/gemini-3.1-flash-lite",
@@ -82,12 +82,12 @@
       "skipped": []
     },
     "division-26-specifications": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "veriforge-free-gemini31flas-division-26-specifications-20261231-114648",
       "trial": "division-26-specifications__LHNWWfF",
       "ended": "ok",
       "reward": 0.069927,
       "tree": null,
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "filesystem/final_batch4__electrical_task8_electrical_specs__blind/output/submission.zip": "77c1d0eb5064f77e2dd3304e602229dc1db64a51"
       },
@@ -188,12 +188,12 @@
       "skipped": []
     },
     "mv-conveyance-study": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "veriforge-ai-20261231-113022",
       "trial": "mv-conveyance-study__uFQQBiC",
       "ended": "ok",
       "reward": 0.0,
       "tree": "7f7bd77db5584c3251d046fffbd2ec269b71c92432d2913c37e43f4cae903a5a",
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "filesystem/final_batch4__electrical_task12_conveyance_study__blind/output/submission.zip": "3b401bb5fb2cfe1300c5f9fed4d6dc10247ee941"
       },
@@ -301,6 +301,20 @@
         "filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/submission.zip": "e66d86b9f06a1eae93cae14ce891cd322cdd7194"
       },
       "final_message": "a4f266fe155c5b89ca331f7d1d1ed6eb50e75101",
+      "deleted": [],
+      "skipped": []
+    },
+    "lv-cable-sizing": {
+      "run": "veriforge-free-gemini31flas-lv-cable-sizing-20261231-115919",
+      "trial": "lv-cable-sizing__pwMTFM7",
+      "ended": "ok; graded again from its deliverables",
+      "reward": 0.010909,
+      "tree": null,
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/electrical__lv_cable_sizing__blind/output/submission.zip": "0e3586382c94877e784a3081e2cdc9181521000a"
+      },
+      "final_message": "2b301de6e3007f8f4c7e28685ff5c3e5d2eaf7fc",
       "deleted": [],
       "skipped": []
     }
