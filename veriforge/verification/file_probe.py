@@ -10,6 +10,7 @@ via `session.exec()` (zero external packages required).
 
 from __future__ import annotations
 
+import difflib
 import json
 import posixpath
 import re
@@ -96,9 +97,95 @@ def check_expected_deliverable_paths(
       )
   return issues
 
+
+_DELIV_EXT_PAT = r"(?:zip|xlsx|xlsm|docx|pptx|pdf|dxf|ifc|csv|json|md)"
+_REQUIRED_FILENAME_RE = re.compile(
+    rf"(?:"
+    rf"\b(?:named|called|titled|filename|file\s+name|as|to)\s+[`\"']?([A-Za-z0-9][A-Za-z0-9_.\-/]*\.{_DELIV_EXT_PAT})[`\"']?"
+    rf"|\b(?:deliver|deliverable|submit|submission|output|save|write|create|produce|export|package)\s+(?:the\s+(?:file\s+)?)?[`\"']?([A-Za-z0-9][A-Za-z0-9_.\-/]*\.{_DELIV_EXT_PAT})[`\"']?"
+    rf")",
+    re.IGNORECASE,
+)
+
+
+def extract_required_filenames(instruction: str) -> list[str]:
+  """Extracts exact bare deliverable filenames explicitly requested in `instruction`.
+
+  Catches prompts like:
+    'Return your work as a single Word document named Report_Final.docx'
+  while skipping obvious input/reference/template lines.
+  """
+  if not instruction:
+    return []
+  found: list[str] = []
+  seen: set[str] = set()
+  for ln in instruction.splitlines():
+    if re.search(
+        r"\b(read from|input folder|input file|given in|located in|attached|provided|reference|template|review the)\b",
+        ln,
+        re.I,
+    ) and not re.search(r"\b(named|called|titled|save as|write to|deliver|return your work)\b", ln, re.I):
+      continue
+    for m in _REQUIRED_FILENAME_RE.finditer(ln):
+      raw = (m.group(1) or m.group(2) or "").strip()
+      if not raw or "/inputs/" in raw.lower() or raw.lower().startswith("inputs/"):
+        continue
+      base = posixpath.basename(raw)
+      if base and base not in seen:
+        seen.add(base)
+        found.append(base)
+  return found[:20]
+
+
+def check_required_filenames(
+    required_names: list[str],
+    probe: dict[str, Any],
+    already_flagged_basenames: set[str] | None = None,
+) -> list[str]:
+  """Flags missing exact-case deliverable filenames and suggests closest near-misses."""
+  if not required_names:
+    return []
+  misplaced_paths = {str(m.get("path")) for m in (probe.get("misplaced") or []) if m.get("path")}
+  skip = {b.lower() for b in (already_flagged_basenames or set())}
+
+  present_by_base: dict[str, list[str]] = {}
+  all_paths: list[str] = []
+  for f in (probe.get("files") or []):
+    path = str(f.get("path") or "")
+    size = int(f.get("size", 0))
+    if not path or size <= 0 or path in misplaced_paths:
+      continue
+    base = posixpath.basename(path)
+    present_by_base.setdefault(base, []).append(path)
+    all_paths.append(path)
+
+  issues: list[str] = []
+  for req in required_names:
+    if req.lower() in skip:
+      continue
+    if req in present_by_base:
+      continue
+    req_ext = posixpath.splitext(req)[1].lower()
+    same_ext_bases = sorted({
+        posixpath.basename(p) for p in all_paths
+        if posixpath.splitext(p)[1].lower() == req_ext
+    })
+    near = difflib.get_close_matches(req, same_ext_bases, n=2, cutoff=0.6)
+    if near:
+      near_paths = [p for nb in near for p in present_by_base.get(nb, [])][:3]
+      issues.append(
+          f"MISSING REQUIRED FILENAME: exact file '{req}' was NOT found inside workdir (or is 0 bytes)! "
+          f"Closest match on disk: {near_paths} — check spelling/casing against the prompt and save/copy to the exact required filename '{req}'."
+      )
+    else:
+      issues.append(
+          f"MISSING REQUIRED FILENAME: exact file '{req}' was NOT found inside workdir (or is 0 bytes)."
+      )
+  return issues
+
 # Pure-stdlib Python probe run inside the task container.
 PROBE_SCRIPT = r"""
-import json, os, pathlib, sys, zipfile
+import json, os, pathlib, re, sys, zipfile
 
 workdir = pathlib.Path(sys.argv[1]).resolve()
 results = {"workdir": str(workdir), "files": [], "misplaced": [], "issues": []}
@@ -123,6 +210,7 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
     if size == 0:
         results["issues"].append(f"EMPTY file (0 bytes): {p}")
     elif ext in (".xlsx", ".xlsm", ".docx", ".pptx"):
+        norm_p = str(p).replace("\\", "/").lower()
         if not head.startswith(b"PK\x03\x04"):
             results["issues"].append(
                 f"INVALID BINARY FORMAT: {p} ({size} B) is NOT a real {ext} ZIP/OOXML file (looks like plain text!). Generate it with Python (openpyxl/python-docx/python-pptx)."
@@ -133,6 +221,25 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
                     bad = zf.testzip()
                     if bad:
                         results["issues"].append(f"CORRUPT OOXML archive: {p} (bad member {bad})")
+                    elif ext in (".xlsx", ".xlsm") and "/output/" in norm_p:
+                        err_tokens = ("#REF!", "#DIV/0!", "#VALUE!", "#NAME?", "#NUM!")
+                        for zname in zf.namelist():
+                            if zname.startswith("xl/worksheets/sheet") and zname.endswith(".xml"):
+                                data = zf.read(zname).decode("utf-8", errors="ignore")
+                                hits = [tok for tok in err_tokens if tok in data]
+                                if hits or ' t="e"' in data:
+                                    results["issues"].append(
+                                        f"EXCEL FORMULA ERROR in {p} ({zname}): {hits or ['t=e error cell']}"
+                                    )
+                                    break
+                    elif ext == ".docx":
+                        if "word/document.xml" not in zf.namelist():
+                            results["issues"].append(f"INVALID DOCX archive: {p} missing word/document.xml")
+                        elif "/output/" in norm_p or not any(seg in norm_p for seg in ("/project/", "/inputs/", "/reference/", "/templates/")):
+                            xml_txt = zf.read("word/document.xml").decode("utf-8", errors="ignore")
+                            plain = re.sub(r"<[^>]+>", "", xml_txt).strip()
+                            if len(plain) < 40:
+                                results["issues"].append(f"EMPTY/STUB DOCX content in {p} ({len(plain)} text chars)")
             except Exception as exc:
                 results["issues"].append(f"CORRUPT OOXML archive: {p} ({exc})")
     elif ext == ".pdf":
@@ -149,6 +256,7 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
                 bad = zf.testzip()
                 if bad:
                     results["issues"].append(f"CORRUPT ZIP archive: {p} (bad member {bad})")
+                rec["members"] = names[:20]
         except Exception as exc:
             results["issues"].append(f"INVALID ZIP archive: {p} ({exc})")
     elif ext == ".py":
@@ -158,10 +266,28 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
         except Exception as exc:
             results["issues"].append(f"PYTHON SYNTAX ERROR in {p}: {exc}")
     elif ext == ".json":
+        norm_p = str(p).replace("\\", "/").lower()
         try:
-            json.loads(p.read_text(encoding="utf-8-sig"))
+            raw_json = p.read_text(encoding="utf-8-sig")
+            json.loads(raw_json)
+            if "/output/" in norm_p:
+                bad_num = re.search(r'(?:^|[,:\s\[\{])(-?Infinity|NaN)(?:$|[,:\s\]\}])', raw_json)
+                if bad_num:
+                    results["issues"].append(
+                        f"NUMERIC SANITY ERROR in {p}: found literal '{bad_num.group(1)}' in deliverable output."
+                    )
         except Exception as exc:
             results["issues"].append(f"INVALID JSON in {p}: {exc}")
+    elif ext == ".csv" and "/output/" in str(p).replace("\\", "/").lower():
+        try:
+            raw_txt = p.read_text(encoding="utf-8-sig", errors="replace")
+            bad_num = re.search(r'(?:^|[,:\s\[])(-?Infinity|NaN)(?:$|[,:\s\]])', raw_txt)
+            if bad_num:
+                results["issues"].append(
+                    f"NUMERIC SANITY ERROR in {p}: found literal '{bad_num.group(1)}' in deliverable output."
+                )
+        except OSError:
+            pass
     elif ext == ".ifc":
         try:
             ifc_head = p.read_bytes()[:64]
@@ -232,7 +358,9 @@ def format_probe_summary(probe: dict[str, Any]) -> str:
   issues = probe.get("issues") or []
   lines = [f"On-disk deliverable probe: {len(files)} file(s) inspected, {len(issues)} issue(s)."]
   for f in files[:20]:
-    lines.append(f"  - {f.get('path')} ({f.get('size', 0):,} B)")
+    members = f.get("members")
+    suffix = f" [zip members: {', '.join(members[:10])}]" if members else ""
+    lines.append(f"  - {f.get('path')} ({f.get('size', 0):,} B){suffix}")
   if issues:
     lines.append("DETERMINISTIC FILE/FORMAT FAILURES (must fix before finishing):")
     for idx, issue in enumerate(issues[:15], start=1):

@@ -116,6 +116,73 @@ class TestFileProbe(unittest.TestCase):
     }
     self.assertEqual(check_expected_deliverable_paths(expected, ok_probe), [])
 
+  def test_catches_bare_required_filename_near_miss_typo(self):
+    from veriforge.verification.file_probe import (
+        check_required_filenames,
+        extract_required_filenames,
+    )
+    instruction = (
+        "Review the input file Bramwick_Commons_Screening_Memo_v1.docx.\n"
+        "Return your work as a single Word document named Bramwick_Commons_Screen_Memo.docx."
+    )
+    req = extract_required_filenames(instruction)
+    self.assertEqual(req, ["Bramwick_Commons_Screen_Memo.docx"])
+
+    wrong_probe = {
+        "files": [
+            {"path": "/filesystem/Bramwick_Commons_Screening_Memo.docx", "size": 40009, "ext": ".docx"},
+            {"path": "/filesystem/Studies/Bramwick_Commons_Screening_Memo.docx", "size": 40009, "ext": ".docx"},
+        ],
+        "misplaced": [],
+        "issues": [],
+    }
+    issues = check_required_filenames(req, wrong_probe)
+    self.assertEqual(len(issues), 1)
+    self.assertIn("MISSING REQUIRED FILENAME", issues[0])
+    self.assertIn("Bramwick_Commons_Screen_Memo.docx", issues[0])
+    self.assertIn("Bramwick_Commons_Screening_Memo.docx", issues[0])
+
+    ok_probe = {
+        "files": [{"path": "/filesystem/Bramwick_Commons_Screen_Memo.docx", "size": 40009, "ext": ".docx"}],
+        "misplaced": [],
+        "issues": [],
+    }
+    self.assertEqual(check_required_filenames(req, ok_probe), [])
+
+  def test_detects_excel_errors_stub_docx_nan_infinity_and_zip_members(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      workdir = Path(tmp) / "work"
+      out = workdir / "output"
+      out.mkdir(parents=True)
+
+      with zipfile.ZipFile(out / "bad_sheet.xlsx", "w") as zf:
+        zf.writestr("xl/worksheets/sheet1.xml", '<worksheet><c r="A1" t="e"><v>#DIV/0!</v></c></worksheet>')
+      with zipfile.ZipFile(out / "stub.docx", "w") as zf:
+        zf.writestr("word/document.xml", "<w:document><w:body><w:p><w:t>short</w:t></w:p></w:body></w:document>")
+      (out / "metrics.json").write_text('{"installed_cost": Infinity}', encoding="utf-8")
+      (out / "table.csv").write_text("id,val\nA,NaN\n", encoding="utf-8")
+      with zipfile.ZipFile(out / "bundle.zip", "w") as zf:
+        zf.writestr("memo.docx", b"ok")
+        zf.writestr("calc.xlsx", b"ok")
+
+      proc = subprocess.run(
+          [sys.executable, "-c", PROBE_SCRIPT, str(workdir)],
+          capture_output=True,
+          text=True,
+          check=True,
+      )
+      probe = parse_probe_output(proc.stdout)
+      joined = "\n".join(probe["issues"])
+      self.assertIn("EXCEL FORMULA ERROR", joined)
+      self.assertIn("bad_sheet.xlsx", joined)
+      self.assertIn("EMPTY/STUB DOCX", joined)
+      self.assertIn("stub.docx", joined)
+      self.assertIn("NUMERIC SANITY ERROR", joined)
+      self.assertIn("metrics.json", joined)
+      self.assertIn("table.csv", joined)
+      summary = format_probe_summary(probe)
+      self.assertIn("zip members: memo.docx, calc.xlsx", summary)
+
 
 if __name__ == "__main__":
   unittest.main()

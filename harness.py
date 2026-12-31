@@ -46,7 +46,9 @@ from veriforge.repair.budget import BashRepeatGuard, BudgetLimits, BudgetTracker
 from veriforge.verification.file_probe import (
     PROBE_SCRIPT,
     check_expected_deliverable_paths,
+    check_required_filenames,
     extract_expected_deliverable_paths,
+    extract_required_filenames,
     format_probe_summary,
     parse_probe_output,
 )
@@ -165,8 +167,9 @@ How to work:
 - Read the whole task, then look at the files you were given before choosing an approach.
 - Work in small, verified steps. Compute numbers with code rather than by hand, and check units.
 - When the task says how the result is checked (a time limit, a format, a test), check it that way yourself.
-- Write each deliverable INSIDE {workdir} at the exact path, name, and format the task asks for (never drop
-  files in a parent folder like /filesystem/).
+- Write each deliverable INSIDE {workdir} at the EXACT path, folder, spelling, and casing the task asks for
+  (never drop files in a parent folder like /filesystem/, never substitute an input filename stem like *_v1 or
+  Screening when the prompt specifies Screen).
 - ALWAYS create Python scripts with write_file (e.g., solve.py) and run them with `python3 solve.py`
   (NEVER use multi-line/complex `python3 -c` or echo/heredoc blobs in bash). Never claim a command succeeded
   or a file exists unless you saw `exit code 0` AND verified the file exists on disk (e.g., `ls -l` / `read_file`).
@@ -179,10 +182,14 @@ How to work:
 container, so they are real files of that format.
 - First inventory project files, identify the latest governing revision (never silently mix
   draft/superseded revisions with final ones), and record exact source citations (file + page/sheet/cell).
-- Maintain a Constraint Register in /tmp/veriforge_constraints.json separating HARD safety/feasibility
-  constraints (G-gate: failing ANY hard constraint caps score at 0.4) from soft optimization objectives.
-- Before you finish, run a separate Python verification script to independently re-check math, units,
-  every hard constraint, missing inputs, and that every deliverable exists, is non-empty, and opens cleanly.
+- Systematically extract EVERY governing hard constraint, code limit, load case, constructability rule,
+  and template requirement from ALL governing PDFs/specs/spreadsheets into /tmp/veriforge_constraints.json
+  (separating HARD G-gate constraints from soft objectives — missing even ONE hard constraint caps the score
+  at 0.4, even if your design objective O' is 100% optimal!).
+- Before you finish, run a separate Python verification script to independently re-check: (1) math and units,
+  (2) physical magnitude sanity (no NaN/Inf/impossible deflections or costs), (3) EVERY hard constraint in
+  /tmp/veriforge_constraints.json, (4) ZERO unfilled template cells/placeholders (#REF!, #DIV/0!, TBD, None),
+  and (5) every deliverable exists at the EXACT required path and filename, is non-empty, and opens cleanly.
 - If any check fails, repair the solution WITHOUT breaking already-passing hard constraints and re-verify;
   if an issue cannot be resolved, state it honestly in your final summary.
 - You have about {minutes} minutes in total; the time left is shown after the results of your tools.
@@ -1109,10 +1116,23 @@ class Agent:
             or p.lower().endswith((".zip", ".xlsx", ".xlsm", ".docx", ".pptx", ".dxf", ".ifc"))
         )
     ]
+    flagged_basenames: set[str] = set()
     if scoped_paths and (probe.get("files") or []):
       path_issues = check_expected_deliverable_paths(scoped_paths, probe)
       if path_issues:
         probe.setdefault("issues", []).extend(path_issues)
+      flagged_basenames = {posixpath.basename(p) for p in scoped_paths}
+
+    # Check bare required deliverable filenames named in the instruction
+    # (catches near-miss typos like Screening_Memo.docx vs Screen_Memo.docx).
+    if probe.get("files") or []:
+      req_names = extract_required_filenames(self.session.instruction)
+      if req_names:
+        name_issues = check_required_filenames(
+            req_names, probe, already_flagged_basenames=flagged_basenames
+        )
+        if name_issues:
+          probe.setdefault("issues", []).extend(name_issues)
 
     # Task-specific semantic deliverable validation for structured optimization CSVs.
     expectations = detect_optimization_expectations(self.session.instruction)
