@@ -1,0 +1,24 @@
+Revision Summary - DSR Phase 3 Landscape
+Date: 10/31/2026
+
+1. Tree Count Revision (L-4 and general streetscape):
+   - Per Clark County Public Works review comment (Item 14), street frontage tree density requirement is 1 tree per 20 linear feet.
+   - Total frontage is 4,160 LF, requiring 208 trees.
+   - Original landscape set included 58 trees for street frontage (74 total).
+   - Revised tree count: 208 trees for street frontage (total increased to 224 trees).
+   - Updated file: `output/DSR_Ph3_Turf_Planting_Tabulation_Revised.xlsx`
+
+2. Irrigation Demand Update:
+   - Annual irrigation demand updated for the additional 150 trees.
+   - Additional demand: 300,000 gallons per year.
+   - Revised total tree irrigation: 448,000 gallons per year.
+   - Updated file: `output/DSR_Irrigation_Demand_Worksheet_Revised.xlsx`
+
+3. Water Budget Update:
+   - Revised annual water budget to accommodate increased tree irrigation demand.
+   - Additional demand: ~0.92 acre-feet/year.
+   - Total water budget: 4.20 acre-feet/year (up from 3.28).
+   - Updated file: `output/DSR_Ph3_Water_Budget_Revised.xlsx`
+
+4. Design Documentation:
+   - These revised Excel files serve as the source data for the landscape sheets (L-1 through L-4).

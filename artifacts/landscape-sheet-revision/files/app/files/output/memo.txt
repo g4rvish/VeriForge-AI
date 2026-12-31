@@ -1,0 +1,33 @@
+MEMORANDUM
+
+TO: Callaway Land Partners
+FROM: Max Braddock, Project Manager, Sundial Engineering & Survey
+DATE: 10/31/2026
+SUBJECT: DSR Phase 3 — Resubmittal Schedule and Landscape Revision
+
+Garrett,
+
+Per your instruction, we have worked the L-4 and general street frontage tree revisions into the landscape design files and updated the associated irrigation demand and water budget worksheets to meet the November 30, 2026, resubmittal deadline.
+
+We can commit to the November 30th resubmittal date, contingent upon the following pre-requisite actions:
+1. Water Budget Approval: Confirmation that the revised water budget (now 4.20 acre-feet per year, up from 3.28) is acceptable.
+2. Client Approval: Approval of the irrigation demand increase and associated cost impacts.
+3. Internal QC Sign-off: Final sign-off on the revised landscape sheets and updated irrigation demand calculations.
+
+We have already completed the following steps:
+- Revised Landscape Tabulation: Updated tree counts in the `DSR_Ph3_Turf_Planting_Tabulation` to meet the 1 tree per 20 linear feet requirement (total frontage trees increased to 208).
+- Updated Irrigation Demand: Adjusted the irrigation demand worksheet to account for the additional tree water requirements (an increase of 300,000 gallons per year, for a total increase of 0.92 acre-feet per year).
+- Updated Water Budget: Reconciled the water budget to reflect the new demand (total now 4.20 acre-feet per year).
+- Final Assembly: These updated source files will be used to finalize the landscape sheets for the November 30 resubmittal. We have scheduled the final QA/QC and assembly to complete by November 13, 2026.
+
+The nonfunctional turf prohibition issue has been addressed by Adrienne Vogel’s memo, and we are proceeding with closing that item in the comment response matrix.
+
+We are focused on this resubmittal and will ensure all components are ready to meet the target date upon receipt of the necessary approvals.
+
+Sincerely,
+
+
+__________________________
+Max Braddock
+Project Manager
+Sundial Engineering & Survey
