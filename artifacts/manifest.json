@@ -1,10 +1,10 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-31T11:11:32Z",
+  "created": "2026-12-31T11:34:08Z",
   "harness": {
     "name": "veriforge-ai",
-    "model_api": "openai-compatible/gemini-3.5-flash-lite",
+    "model_api": "openai-compatible/gemini-3.1-flash-lite",
     "tree": null,
     "files": null,
     "commit": null,
@@ -160,12 +160,12 @@
       "skipped": []
     },
     "solar-supplemental-review": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "veriforge-free-solar-supplemental-review-rerun-20261231-101646",
       "trial": "solar-supplemental-review__Ry2fvsH",
       "ended": "ok",
       "reward": 0.0,
       "tree": null,
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "filesystem/Bramwick_Commons_Screening_Memo.docx": "f22284dc7f9e72c1416023c3ba6c8be10f22bbc0",
         "filesystem/Studies/Bramwick_Commons_Screening_Memo.docx": "f22284dc7f9e72c1416023c3ba6c8be10f22bbc0",
@@ -217,6 +217,20 @@
         "filesystem/verify_solution.py": "058bc3db4b0f252ef077e09178b2f108c4324264"
       },
       "final_message": "3c93184dabd26686f614dd5c4324000d5caed0ed",
+      "deleted": [],
+      "skipped": []
+    },
+    "heat-rejection-life-cycle-cost": {
+      "run": "veriforge-free-31fl-heat-rejection-life-cycle-cost-20261231-112546",
+      "trial": "heat-rejection-life-cycle-cost__58BpdYm",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": null,
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip": "2fd226c29cfc10f1873b976df4714bc84a20a089"
+      },
+      "final_message": "b9ef666f7707bed159f1f77099a4f8f7fb2c8780",
       "deleted": [],
       "skipped": []
     }
