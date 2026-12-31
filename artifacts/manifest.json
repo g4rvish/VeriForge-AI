@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-31T06:14:50Z",
+  "created": "2026-12-31T06:46:58Z",
   "harness": {
     "name": "veriforge-ai",
     "model_api": "openai-compatible/gemini-3.5-flash-lite",
@@ -72,16 +72,30 @@
       "skipped": []
     },
     "wind-diaphragm-shear": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "veriforge-ai-20261231-060204",
       "trial": "wind-diaphragm-shear__CcGi4nZ",
       "ended": "ok",
       "reward": 0.0,
       "tree": "4b4e9f0ec51c8758fc3805b2db85672bd0390ca57c0f13c21a270dcff8ca5124",
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/submission.zip": "e66d86b9f06a1eae93cae14ce891cd322cdd7194"
       },
       "final_message": "a4f266fe155c5b89ca331f7d1d1ed6eb50e75101",
+      "deleted": [],
+      "skipped": []
+    },
+    "seismic-diaphragm-shear": {
+      "run": "veriforge-ai-20261231-061649",
+      "trial": "seismic-diaphragm-shear__HFtVDGg",
+      "ended": "ok",
+      "reward": 0.082353,
+      "tree": "4b4e9f0ec51c8758fc3805b2db85672bd0390ca57c0f13c21a270dcff8ca5124",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__structural_task6_seismic_diaphragm_shear__blind/output/submission.zip": "24fa9bdf50ac5b667259e828e7fccfb5d7faf10c"
+      },
+      "final_message": "5b3dd02e44f483bea4bac75d2691dfc65bdae02c",
       "deleted": [],
       "skipped": []
     }
