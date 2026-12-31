@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-31T07:03:48Z",
+  "created": "2026-12-31T09:37:58Z",
   "harness": {
     "name": "veriforge-ai",
     "model_api": "openai-compatible/gemini-3.5-flash-lite",
@@ -100,16 +100,30 @@
       "skipped": []
     },
     "frame-extension-method": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "veriforge-ai-20261231-064948",
       "trial": "frame-extension-method__us927hG",
       "ended": "ok",
       "reward": 0.2086,
       "tree": "4b4e9f0ec51c8758fc3805b2db85672bd0390ca57c0f13c21a270dcff8ca5124",
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "filesystem/field_eng__constructability_4d__blind/output/submission.zip": "7c892929f5fc51945f9724eb9f2d1b571d65e6dd"
       },
       "final_message": "828cc2a0ab6ceaa34d30e8031d1e420cf9566f45",
+      "deleted": [],
+      "skipped": []
+    },
+    "data-center-site-model": {
+      "run": "veriforge-ai-20261231-092259",
+      "trial": "data-center-site-model__EEVyMef",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "4b4e9f0ec51c8758fc3805b2db85672bd0390ca57c0f13c21a270dcff8ca5124",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "app/files/frontier__DCBim__p6_002/submission/model.ifc": "83c1994b2dec30ea5e04e512a6b8f830f08cd39d"
+      },
+      "final_message": "e45d98c0ce08c1b4da4f3e489edb7d46ad7b3a7f",
       "deleted": [],
       "skipped": []
     }
