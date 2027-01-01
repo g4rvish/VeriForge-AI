@@ -141,6 +141,8 @@ def check_required_filenames(
     required_names: list[str],
     probe: dict[str, Any],
     already_flagged_basenames: set[str] | None = None,
+    fallback_workdir: str = "",
+    baseline_hashes: dict[str, str] | None = None,
 ) -> list[str]:
   """Flags missing exact-case deliverable filenames and suggests closest near-misses."""
   if not required_names:
@@ -149,6 +151,7 @@ def check_required_filenames(
   skip = {b.lower() for b in (already_flagged_basenames or set())}
 
   present_by_base: dict[str, list[str]] = {}
+  hash_by_path: dict[str, str] = {}
   all_paths: list[str] = []
   for f in (probe.get("files") or []):
     path = str(f.get("path") or "")
@@ -158,6 +161,21 @@ def check_required_filenames(
     base = posixpath.basename(path)
     present_by_base.setdefault(base, []).append(path)
     all_paths.append(path)
+    if f.get("sha256"):
+      hash_by_path[path] = str(f["sha256"])
+
+  def _is_unchanged_input(p: str) -> bool:
+    if "_v1" in posixpath.basename(p).lower():
+      return True
+    if not baseline_hashes:
+      return False
+    base_h = baseline_hashes.get(p)
+    if base_h is None:
+      return False
+    cur_h = hash_by_path.get(p)
+    if cur_h is None:
+      return False
+    return cur_h == base_h
 
   issues: list[str] = []
   for req in required_names:
@@ -173,14 +191,22 @@ def check_required_filenames(
     near = difflib.get_close_matches(req, same_ext_bases, n=2, cutoff=0.6)
     if near:
       near_paths = [p for nb in near for p in present_by_base.get(nb, [])][:3]
-      wd = str(probe.get("workdir") or "").rstrip("/")
+      wd = str(probe.get("workdir") or fallback_workdir or "").rstrip("/")
       dest = f"{wd}/{req}" if wd else req
-      src_pick = next((p for p in near_paths if "_v1" not in posixpath.basename(p).lower()), near_paths[0])
-      issues.append(
-          f"MISSING REQUIRED FILENAME: exact file '{req}' was NOT found inside workdir (or is 0 bytes)! "
-          f"Closest match on disk: {near_paths}. "
-          f"EXACT FIX: run `cp \"{src_pick}\" \"{dest}\"` (do NOT run chmod and do NOT overwrite any *_v1 reference file)."
-      )
+      generated_near = [p for p in near_paths if not _is_unchanged_input(p)]
+      if generated_near:
+        src_pick = generated_near[0]
+        issues.append(
+            f"MISSING REQUIRED FILENAME: exact file '{req}' was NOT found inside workdir (or is 0 bytes)! "
+            f"Closest generated/revised match: {generated_near}. "
+            f"EXACT FIX: run `cp \"{src_pick}\" \"{dest}\"` (do NOT run chmod and do NOT overwrite any input or *_v1 reference file)."
+        )
+      else:
+        issues.append(
+            f"MISSING REQUIRED FILENAME: exact file '{req}' was NOT found inside workdir (or is 0 bytes)! "
+            f"Only unchanged input/reference file(s) matched: {near_paths}. "
+            f"DO NOT copy unchanged input templates merely to satisfy filename checks — generate a genuinely new or revised deliverable at \"{dest}\"."
+        )
     else:
       issues.append(
           f"MISSING REQUIRED FILENAME: exact file '{req}' was NOT found inside workdir (or is 0 bytes)."
@@ -375,6 +401,16 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
     except OSError:
         pass
     rec = {"path": str(p), "size": size, "ext": ext}
+    if 0 < size <= 25_000_000 and not misplaced:
+        try:
+            import hashlib as _hashlib
+            _h = _hashlib.sha256()
+            with p.open("rb") as _fh:
+                for _chunk in iter(lambda: _fh.read(65536), b""):
+                    _h.update(_chunk)
+            rec["sha256"] = _h.hexdigest()[:16]
+        except OSError:
+            pass
     if misplaced:
         results["misplaced"].append(rec)
         results["issues"].append(f"MISPLACED deliverable outside workdir: {p} ({size} B)")
@@ -528,7 +564,7 @@ def parse_probe_output(raw_output: str) -> dict[str, Any]:
   """Parses JSON returned by `PROBE_SCRIPT`, failing gracefully if absent."""
   text = (raw_output or "").strip()
   if not text:
-    return {"files": [], "misplaced": [], "issues": [], "warnings": [], "validators": {}}
+    return {"workdir": "", "files": [], "misplaced": [], "issues": [], "warnings": [], "validators": {}}
   for candidate in (text, text[text.find("{") :] if "{" in text else ""):
     if not candidate:
       continue
@@ -536,6 +572,7 @@ def parse_probe_output(raw_output: str) -> dict[str, Any]:
       data = json.loads(candidate)
       if isinstance(data, dict) and "issues" in data:
         return {
+            "workdir": str(data.get("workdir") or ""),
             "files": data.get("files") or [],
             "misplaced": data.get("misplaced") or [],
             "issues": [str(i) for i in (data.get("issues") or [])],
@@ -544,7 +581,7 @@ def parse_probe_output(raw_output: str) -> dict[str, Any]:
         }
     except json.JSONDecodeError:
       continue
-  return {"files": [], "misplaced": [], "issues": [], "warnings": [], "validators": {}}
+  return {"workdir": "", "files": [], "misplaced": [], "issues": [], "warnings": [], "validators": {}}
 
 
 def format_probe_summary(probe: dict[str, Any]) -> str:

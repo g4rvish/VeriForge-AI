@@ -907,6 +907,8 @@ class Agent:
     self.read_cache = FileReadCache(enabled=READ_CACHE_ENABLED)
     self.bash_guard = BashRepeatGuard(max_repeats=2)
     self.stall_tracker = ProgressStallTracker(max_stall_turns=VERIFORGE_MAX_STALL_TURNS)
+    self.baseline_file_hashes: dict[str, str] = {}
+    self._adaptive_reserve_entered = False
     self.repair_rounds_used = 0
     self.repair_pending_verification = False
     self.last_verification_verdict = "NOT_RUN"
@@ -958,6 +960,7 @@ class Agent:
         },
         {"role": "user", "content": user_instruction},
     ]
+    self.baseline_file_hashes = await self._capture_baseline_hashes()
     # head: the text of an answer cut off at the output limit
     nudges, head = 0, ""
     while True:
@@ -968,31 +971,52 @@ class Agent:
       if cap_hit:
         await self.session.log(f'veriforge budget stop: {cap_hit}')
         return await self.finish(cap_hit)
-      # Adaptive reserve: stop worker loop early so independent verification & repair
-      # always have reserved requests when MAX_LLM_CALLS is configured.
+      # Adaptive reserve: stop normal worker exploration early so independent
+      # verification, bounded repair, AND final post-repair verification all run
+      # within MAX_LLM_CALLS.
       if (
           VERIFORGE_ENABLE_REVIEW
           and VERIFORGE_REVIEW_RESERVE_CALLS > 0
           and self.budget.limits.max_llm_calls > VERIFORGE_REVIEW_RESERVE_CALLS
-          and self.last_verification_verdict == "NOT_RUN"
       ):
         used_now = max(self.budget.llm_calls, self.budget.api_attempts)
-        worker_cap = self.budget.limits.max_llm_calls - VERIFORGE_REVIEW_RESERVE_CALLS
-        if used_now >= worker_cap:
+        max_calls = self.budget.limits.max_llm_calls
+        worker_cap = max_calls - VERIFORGE_REVIEW_RESERVE_CALLS
+        final_verify_guard = max_calls - 2  # keep >=2 calls for final post-repair review
+        if not self._adaptive_reserve_entered and used_now >= worker_cap:
+          self._adaptive_reserve_entered = True
           await self.session.log(
-              f"veriforge adaptive reserve: stopping worker at {used_now}/{self.budget.limits.max_llm_calls} "
-              f"to reserve {VERIFORGE_REVIEW_RESERVE_CALLS} calls for verification/repair"
+              f"veriforge adaptive reserve: initial review at {used_now}/{max_calls} "
+              f"(reserved {VERIFORGE_REVIEW_RESERVE_CALLS} calls for repair + re-verification)"
           )
-          verdict, feedback = await self.run_independent_review(
-              self.session.final_message or "(Worker paused at adaptive verification reserve.)"
-          )
+          cand_summary = self.session.final_message or "(Worker reached adaptive verification reserve.)"
+          verdict, feedback = await self.run_independent_review(cand_summary)
           if verdict == "PASS":
-            return self._format_final_answer(self.session.final_message, "PASS")
-          return self._format_final_answer(
-              self.session.final_message or "(Worker paused at adaptive verification reserve.)",
-              verdict,
-              feedback,
+            return self._format_final_answer(cand_summary, "PASS")
+          used_after = max(self.budget.llm_calls, self.budget.api_attempts)
+          if (
+              verdict == "FAIL"
+              and self.repair_rounds_used < VERIFORGE_MAX_REPAIR_ROUNDS
+              and used_after < final_verify_guard
+          ):
+            self.repair_rounds_used += 1
+            self.repair_pending_verification = True
+            self.messages.append({"role": "user", "content": feedback})
+            continue
+          return self._format_final_answer(cand_summary, verdict, feedback)
+        if (
+            self._adaptive_reserve_entered
+            and self.repair_pending_verification
+            and used_now >= final_verify_guard
+        ):
+          await self.session.log(
+              f"veriforge adaptive reserve: forcing final post-repair review at {used_now}/{max_calls}"
           )
+          cand_summary = self.session.final_message or "(Repair paused for final verification.)"
+          verdict, feedback = await self.run_independent_review(cand_summary)
+          if verdict == "PASS":
+            return self._format_final_answer(cand_summary, "PASS")
+          return self._format_final_answer(cand_summary, verdict, feedback)
       try:
         reply = await self.complete(head=head)
       except OutOfTime:
@@ -1210,7 +1234,11 @@ class Agent:
       req_names = extract_required_filenames(self.session.instruction)
       if req_names:
         name_issues = check_required_filenames(
-            req_names, probe, already_flagged_basenames=flagged_basenames
+            req_names,
+            probe,
+            already_flagged_basenames=flagged_basenames,
+            fallback_workdir=self.session.workdir,
+            baseline_hashes=self.baseline_file_hashes,
         )
         if name_issues:
           probe.setdefault("issues", []).extend(name_issues)
@@ -2093,6 +2121,40 @@ class Agent:
           f"{raw_output}{tip}"
       )
     return f"exit code {exit_code}\n{raw_output}{tip}"
+
+  async def _capture_baseline_hashes(self) -> dict[str, str]:
+    """Snapshots SHA-256 (first 16 hex) of pre-existing workspace files (0 LLM calls)."""
+    import shlex
+    script = (
+        "import hashlib, json, os, sys\n"
+        "r = sys.argv[1]; out = {}\n"
+        "if os.path.isdir(r):\n"
+        "  for dp, ds, fs in os.walk(r):\n"
+        "    ds[:] = [d for d in sorted(ds) if d not in ('.git', '__pycache__', '.venv')]\n"
+        "    for f in sorted(fs):\n"
+        "      p = os.path.join(dp, f)\n"
+        "      try:\n"
+        "        st = os.stat(p)\n"
+        "        if 0 < st.st_size <= 25_000_000:\n"
+        "          h = hashlib.sha256()\n"
+        "          with open(p, 'rb') as fh:\n"
+        "            for ch in iter(lambda: fh.read(65536), b''): h.update(ch)\n"
+        "          out[os.path.realpath(p)] = h.hexdigest()[:16]\n"
+        "      except OSError: pass\n"
+        "print(json.dumps(out))\n"
+    )
+    cmd = f"python3 -c {shlex.quote(script)} {shlex.quote(self.session.workdir)}"
+    try:
+      res = await self.session.exec(cmd, timeout_sec=20)
+      if int(res.get("exit_code", 1)) == 0:
+        raw = (res.get("output") or "").strip()
+        if "{" in raw:
+          data = json.loads(raw[raw.find("{"):])
+          if isinstance(data, dict):
+            return {str(k): str(v) for k, v in data.items()}
+    except Exception:
+      pass
+    return {}
 
   async def _workspace_fingerprint(self) -> str | None:
     """Fast file count/size/mtime hash inside workdir to detect real changes."""

@@ -61,6 +61,12 @@ class TestAdaptiveReserve(unittest.TestCase):
       called["review"] = True
       return ("FAIL", "Missing citations")
     agent.run_independent_review = fake_review
+    async def fake_stream(msgs, tc, res, head=None):
+      r = harness.Reply()
+      r.text = 'Repaired summary'
+      r.finish = 'stop'
+      return r
+    agent.stream = fake_stream
 
     old_res, old_rev = harness.VERIFORGE_REVIEW_RESERVE_CALLS, harness.VERIFORGE_ENABLE_REVIEW
     harness.VERIFORGE_REVIEW_RESERVE_CALLS = 25
