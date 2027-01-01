@@ -42,7 +42,14 @@ from typing import Any
 
 import openai
 import taskbridge
-from veriforge.repair.budget import BashRepeatGuard, BudgetLimits, BudgetTracker, FileReadCache
+from veriforge.repair.budget import (
+    BashRepeatGuard,
+    BudgetLimits,
+    BudgetTracker,
+    FileReadCache,
+    ProgressStallTracker,
+    is_daily_quota_error,
+)
 from veriforge.verification.file_probe import (
     PROBE_SCRIPT,
     check_expected_deliverable_paths,
@@ -90,6 +97,8 @@ VERIFORGE_MAX_REPAIR_ROUNDS = int(os.environ.get("VERIFORGE_MAX_REPAIR_ROUNDS", 
 READ_CACHE_ENABLED = os.environ.get("READ_CACHE_ENABLED", "1") == "1"
 MAX_TASK_TOKENS = int(os.environ.get("MAX_TASK_TOKENS", "0"))
 MAX_LLM_CALLS = int(os.environ.get("MAX_LLM_CALLS", "0"))
+VERIFORGE_MAX_STALL_TURNS = int(os.environ.get("VERIFORGE_MAX_STALL_TURNS", "25"))
+VERIFORGE_REVIEW_RESERVE_CALLS = int(os.environ.get("VERIFORGE_REVIEW_RESERVE_CALLS", "25"))
 MAX_TASK_COST_USD = float(os.environ.get("MAX_TASK_COST_USD", "0"))
 PROMPT_USD_PER_1M = float(os.environ.get("PROMPT_USD_PER_1M", "0"))
 COMPLETION_USD_PER_1M = float(os.environ.get("COMPLETION_USD_PER_1M", "0"))
@@ -190,6 +199,21 @@ container, so they are real files of that format.
   (2) physical magnitude sanity (no NaN/Inf/impossible deflections or costs), (3) EVERY hard constraint in
   /tmp/veriforge_constraints.json, (4) ZERO unfilled template cells/placeholders (#REF!, #DIV/0!, TBD, None),
   and (5) every deliverable exists at the EXACT required path and filename, is non-empty, and opens cleanly.
+- When revising provided guide specifications, templates, or schedules, EDIT them in place preserving section
+  numbering, headings, layers, and substantive length — never replace a full template with a short stub.
+- Extract PDF text once to a temporary .txt file instead of calling pdftotext repeatedly on the same document.
+- Before packaging a ZIP or finishing: (a) cross-check that counts/totals/IDs match across related CSV/XLSX/BOM/
+  schedule deliverables and exist in governing source documents, (b) re-open generated DXF files with ezdxf to
+  verify required layers and non-empty rows, (c) run ifcopenshell.validate(..., express_rules=True) plus 3D AABB clash and source-to-consumer
+  connectivity checks on generated IFC/routing models, and (d) confirm every row of any deliverable constraint
+  register has real cited evidence and numeric Actual vs Expected values (no blank/TBD placeholders).
+- For reviews, dispositions, or approval/reply memos, NEVER assume PASS or conditional approval by default:
+  inspect ALL checklists, inspection records, correspondence, and governing codes first; explicitly distinguish
+  PASS vs FAIL vs INCONCLUSIVE (whenever required data is missing); cite exact clauses/defects; and list every
+  required corrective action before concluding.
+- In any deliverable constraint register, enumerate EVERY governing hard and soft requirement from the source
+  documents (never a partial sample of 1-2 rows) — omitting a requirement forfeits credit even when satisfied.
+- When outputting both spreadsheet (XLSX) and CSV schedules, verify row-by-row agreement in Python before packaging.
 - If any check fails, repair the solution WITHOUT breaking already-passing hard constraints and re-verify;
   if an issue cannot be resolved, state it honestly in your final summary.
 - You have about {minutes} minutes in total; the time left is shown after the results of your tools.
@@ -882,6 +906,7 @@ class Agent:
     )
     self.read_cache = FileReadCache(enabled=READ_CACHE_ENABLED)
     self.bash_guard = BashRepeatGuard(max_repeats=2)
+    self.stall_tracker = ProgressStallTracker(max_stall_turns=VERIFORGE_MAX_STALL_TURNS)
     self.repair_rounds_used = 0
     self.repair_pending_verification = False
     self.last_verification_verdict = "NOT_RUN"
@@ -934,6 +959,31 @@ class Agent:
       if cap_hit:
         await self.session.log(f'veriforge budget stop: {cap_hit}')
         return await self.finish(cap_hit)
+      # Adaptive reserve: stop worker loop early so independent verification & repair
+      # always have reserved requests when MAX_LLM_CALLS is configured.
+      if (
+          VERIFORGE_ENABLE_REVIEW
+          and VERIFORGE_REVIEW_RESERVE_CALLS > 0
+          and self.budget.limits.max_llm_calls > VERIFORGE_REVIEW_RESERVE_CALLS
+          and self.last_verification_verdict == "NOT_RUN"
+      ):
+        used_now = max(self.budget.llm_calls, self.budget.api_attempts)
+        worker_cap = self.budget.limits.max_llm_calls - VERIFORGE_REVIEW_RESERVE_CALLS
+        if used_now >= worker_cap:
+          await self.session.log(
+              f"veriforge adaptive reserve: stopping worker at {used_now}/{self.budget.limits.max_llm_calls} "
+              f"to reserve {VERIFORGE_REVIEW_RESERVE_CALLS} calls for verification/repair"
+          )
+          verdict, feedback = await self.run_independent_review(
+              self.session.final_message or "(Worker paused at adaptive verification reserve.)"
+          )
+          if verdict == "PASS":
+            return self._format_final_answer(self.session.final_message, "PASS")
+          return self._format_final_answer(
+              self.session.final_message or "(Worker paused at adaptive verification reserve.)",
+              verdict,
+              feedback,
+          )
       try:
         reply = await self.complete(head=head)
       except OutOfTime:
@@ -1027,6 +1077,28 @@ class Agent:
       left = self.session.time_left()
       if left is not None:
         self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]"
+      # Track productive workspace progress so runaway loops fail fast.
+      turn_tools = tuple(
+          (c.get("name") or (c.get("function") or {}).get("name") or "")
+          for c in reply.calls.values()
+      )
+      turn_mutated = any(n in ("write_file", "edit_file") for n in turn_tools)
+      if turn_tools:
+        fp_now = await self._workspace_fingerprint()
+        action_sigs = tuple(
+            f"{(c.get('name') or (c.get('function') or {}).get('name') or '')}:"
+            f"{json.dumps(arg, sort_keys=True)[:180]}"
+            for c, arg in zip(reply.calls.values(), arguments)
+        )
+        stall_msg = self.stall_tracker.record_turn(
+            fp_now,
+            mutated=turn_mutated,
+            tool_names=turn_tools,
+            action_sigs=action_sigs,
+        )
+        if stall_msg:
+          await self.session.log(f"veriforge stall stop: {stall_msg}")
+          return await self.finish(stall_msg)
       if self.prompt_tokens > self.compact_at():
         await self.compact()
 
@@ -1240,19 +1312,44 @@ class Agent:
             ),
         },
     ]
-    try:
-      reply = await self.stream(review_messages, "none", self.finish_margin)
-      await self.report(reply)
-    except (openai.OpenAIError, StreamCut, asyncio.TimeoutError, CutOff) as exc:
-      reason = f"Reviewer call failed or timed out: {str(exc)[:180]}"
+    result = None
+    last_exc: Exception | None = None
+    for attempt in range(2):
+      msgs = review_messages if attempt == 0 else (
+          review_messages + [{
+              "role": "user",
+              "content": (
+                  "Your previous review response was empty or unparseable. "
+                  'Reply ONLY with valid JSON: {"verdict": "PASS" | "FAIL", "issues": [...]}.'
+              ),
+          }]
+      )
+      try:
+        reply = await self._call_stream(
+            msgs, "none", self.finish_margin, role="reviewer", is_retry=(attempt > 0)
+        )
+        await self.report(reply)
+      except (openai.OpenAIError, StreamCut, asyncio.TimeoutError, CutOff) as exc:
+        last_exc = exc
+        if is_daily_quota_error(str(exc)):
+          break
+        if attempt == 0:
+          await asyncio.sleep(2)
+          continue
+        break
+      result = parse_review_response(visible(reply.text))
+      if visible(reply.text).strip():
+        break  # Only retry truly empty reviewer responses (avoids wasting calls on verbose text).
+    if result is None:
+      exc_txt = str(last_exc)[:180] if last_exc else "unknown error"
+      reason = f"Reviewer call failed or timed out: {exc_txt}"
       self.last_verification_verdict = "SKIPPED"
       self.last_verification_details = reason
       self.repair_pending_verification = False
       await self.session.log(
-          f"veriforge review phase={phase} verdict=SKIPPED passed=False reason={str(exc)[:140]}"
+          f"veriforge review phase={phase} verdict=SKIPPED passed=False reason={exc_txt[:140]}"
       )
       return ("SKIPPED", reason)
-    result = parse_review_response(visible(reply.text))
     self.repair_pending_verification = False
     await self.session.log(
         f"veriforge review phase={phase} verdict={result.verdict} passed={result.passed} "
@@ -1380,6 +1477,20 @@ class Agent:
       found.pop()
     return "\n\n".join(found)
 
+  async def _call_stream(
+      self,
+      messages: list[dict[str, Any]],
+      tool_choice: str,
+      reserve: float,
+      head: str | None = None,
+      *,
+      role: str = "worker",
+      is_retry: bool = False,
+  ) -> Reply:
+    """Counts every outgoing LLM request before invoking `stream()`."""
+    self.budget.record_attempt(role=role, is_retry=is_retry)
+    return await self.stream(messages, tool_choice, reserve, head)
+
   async def complete(
       self,
       tool_choice: str = "auto",
@@ -1411,9 +1522,17 @@ class Agent:
     """
     reserve = self.finish_margin if reserve is None else reserve
     waits = iter(RETRY_WAITS)
+    attempt_idx = 0
     while True:
       try:
-        reply = await self.stream(self.messages, tool_choice, reserve, head)
+        reply = await self._call_stream(
+            self.messages,
+            tool_choice,
+            reserve,
+            head,
+            role="worker",
+            is_retry=(attempt_idx > 0),
+        )
         if reply.finish is None:
           raise StreamCut("the stream ended without a finish reason")
         await self.record(reply)
@@ -1421,6 +1540,11 @@ class Agent:
       except openai.APIStatusError as exc:
         if exc.status_code == 400 and await self.remedy(str(exc)):
           continue
+        if exc.status_code == 429 and is_daily_quota_error(str(exc)):
+          await self.session.log(
+              f"daily quota exhausted (no backoff retry): {str(exc)[:220]}"
+          )
+          raise
         if not (exc.status_code in (408, 409, 429) or exc.status_code >= 500):
           raise
         failure = exc
@@ -1444,6 +1568,7 @@ class Agent:
       await self.session.log(
           f"model call failed ({str(failure)[:300]}); again in {wait}s"
       )
+      attempt_idx += 1
       await asyncio.sleep(wait)
 
   async def remedy(self, error: str) -> bool:
@@ -2126,10 +2251,11 @@ class Agent:
     if cut < 10:  # too few turns to be worth a notes call
       return bool(cuts)
     try:
-      notes = await self.stream(
+      notes = await self._call_stream(
           self.messages[:cut] + [{"role": "user", "content": SUMMARY_PROMPT}],
           "none",
           self.finish_margin,
+          role="compaction",
       )
     except (openai.APIError, StreamCut, asyncio.TimeoutError) as exc:
       await self.session.log(

@@ -188,7 +188,174 @@ PROBE_SCRIPT = r"""
 import json, os, pathlib, re, sys, zipfile
 
 workdir = pathlib.Path(sys.argv[1]).resolve()
-results = {"workdir": str(workdir), "files": [], "misplaced": [], "issues": []}
+results = {"workdir": str(workdir), "files": [], "misplaced": [], "issues": [], "warnings": [], "validators": {}}
+
+import csv as _csv, io as _io, tempfile as _tempfile
+
+_PLACEHOLDER_RE = re.compile(r"^(?:tbd|todo|n/a|na|none|null|pending|\?+|-+)$", re.IGNORECASE)
+_ERR_TOKENS = ("#REF!", "#DIV/0!", "#VALUE!", "#NAME?", "#NUM!")
+
+def _audit_register_csv(label: str, raw_txt: str, results: dict):
+    try:
+        rows = list(_csv.reader(_io.StringIO(raw_txt)))
+    except Exception as exc:
+        results["issues"].append(f"UNREADABLE REGISTER CSV {label}: {exc}")
+        return
+    if len(rows) <= 1:
+        results["issues"].append(f"EMPTY CONSTRAINT REGISTER CSV {label}: 0 data rows found.")
+        return
+    header = [h.strip().lower() for h in rows[0]]
+    body = [r for r in rows[1:] if any(c.strip() for c in r)]
+    if not body:
+        results["issues"].append(f"EMPTY CONSTRAINT REGISTER CSV {label}: all data rows are blank.")
+        return
+    key_cols = [
+        i for i, h in enumerate(header)
+        if any(k in h for k in ("status", "actual", "expected", "limit", "citation", "source", "evidence", "check", "pass", "result"))
+    ]
+    if key_cols:
+        placeholder_rows = 0
+        status_cols = [i for i, h in enumerate(header) if "status" in h or "result" in h]
+        actual_cols = [i for i, h in enumerate(header) if "actual" in h or "value" in h]
+        cite_cols = [i for i, h in enumerate(header) if "citation" in h or "source" in h or "evidence" in h]
+        check_cols = status_cols + actual_cols + cite_cols
+        for r in body:
+            vals = [r[i].strip() for i in (check_cols or key_cols) if i < len(r)]
+            if check_cols:
+                if any(not v or _PLACEHOLDER_RE.match(v) for v in vals):
+                    placeholder_rows += 1
+            elif vals and all(not v or _PLACEHOLDER_RE.match(v) for v in vals):
+                placeholder_rows += 1
+        if placeholder_rows > 0:
+            results["issues"].append(
+                f"INCOMPLETE REGISTER CSV {label}: {placeholder_rows}/{len(body)} row(s) have only blank/placeholder values in key columns."
+            )
+
+def _audit_ifc_file(label: str, path_obj: pathlib.Path, results: dict):
+    try:
+        import ifcopenshell
+        import ifcopenshell.validate
+    except Exception as exc:
+        results["validators"]["ifcopenshell"] = "unavailable"
+        results["warnings"].append(
+            f"VALIDATOR UNAVAILABLE (ifcopenshell): IFC schema/EXPRESS validation NOT performed on {label} ({exc})."
+        )
+        return
+    results["validators"]["ifcopenshell"] = getattr(ifcopenshell, "__version__", "installed")
+    try:
+        model = ifcopenshell.open(str(path_obj))
+        logger = ifcopenshell.validate.json_logger()
+        ifcopenshell.validate.validate(model, logger, express_rules=True)
+        errs = list(getattr(logger, "statements", []) or [])
+        if errs:
+            first = str(errs[0].get("message", errs[0]))[:160] if isinstance(errs[0], dict) else str(errs[0])[:160]
+            results["issues"].append(
+                f"IFC SCHEMA ERROR in {label}: {len(errs)} EXPRESS violation(s), first: {first}"
+            )
+    except Exception as exc:
+        results["issues"].append(f"IFC VALIDATION ERROR in {label}: {str(exc)[:180]}")
+
+def _audit_dxf_file(label: str, path_obj: pathlib.Path, rec: dict, results: dict):
+    try:
+        import ezdxf
+    except Exception as exc:
+        results["validators"]["ezdxf"] = "unavailable"
+        results["warnings"].append(
+            f"VALIDATOR UNAVAILABLE (ezdxf): DXF layer/entity validation NOT performed on {label} ({exc})."
+        )
+        return
+    results["validators"]["ezdxf"] = getattr(ezdxf, "__version__", "installed")
+    try:
+        doc = ezdxf.readfile(str(path_obj))
+        msp = doc.modelspace()
+        layers = {}
+        for ent in msp:
+            ly = ent.dxf.layer if ent.dxf.hasattr("layer") else "0"
+            layers[ly] = layers.get(ly, 0) + 1
+        total_ents = sum(layers.values())
+        rec["dxf_entities"] = total_ents
+        rec["dxf_layers"] = dict(sorted(layers.items(), key=lambda kv: -kv[1])[:12])
+        if total_ents == 0:
+            results["issues"].append(f"EMPTY DXF MODELSPACE in {label}: 0 entities found.")
+    except Exception as exc:
+        results["issues"].append(f"INVALID/UNREADABLE DXF in {label}: {str(exc)[:180]}")
+
+def _audit_zip_members(zip_path: pathlib.Path, zf: zipfile.ZipFile, names: list, results: dict):
+    max_checked = 60
+    for zmember in names[:max_checked]:
+        if zmember.endswith("/"):
+            continue
+        low = zmember.lower()
+        try:
+            info = zf.getinfo(zmember)
+            if info.file_size == 0:
+                results["issues"].append(f"EMPTY ZIP MEMBER in {zip_path}: '{zmember}' is 0 bytes.")
+                continue
+            if info.file_size > 25_000_000:
+                continue
+            if low.endswith((".xlsx", ".xlsm", ".docx", ".pptx")):
+                data = zf.read(zmember)
+                if not data.startswith(b"PK\x03\x04"):
+                    results["issues"].append(
+                        f"INVALID OOXML INSIDE ZIP {zip_path}: '{zmember}' is not a real binary Office file."
+                    )
+                    continue
+                with zipfile.ZipFile(_io.BytesIO(data)) as inner:
+                    if inner.testzip():
+                        results["issues"].append(f"CORRUPT OOXML INSIDE ZIP {zip_path}: '{zmember}'")
+                    elif low.endswith((".xlsx", ".xlsm")):
+                        for sn in inner.namelist():
+                            if sn.startswith("xl/worksheets/sheet") and sn.endswith(".xml"):
+                                stxt = inner.read(sn).decode("utf-8", errors="ignore")
+                                hits = [tok for tok in _ERR_TOKENS if tok in stxt]
+                                if hits or ' t="e"' in stxt:
+                                    results["issues"].append(
+                                        f"EXCEL FORMULA ERROR INSIDE ZIP {zip_path} ('{zmember}' {sn}): {hits or ['t=e error cell']}"
+                                    )
+                                    break
+                    elif low.endswith(".docx"):
+                        if "word/document.xml" not in inner.namelist():
+                            results["issues"].append(f"INVALID DOCX INSIDE ZIP {zip_path}: '{zmember}' missing word/document.xml")
+                        else:
+                            dtxt = inner.read("word/document.xml").decode("utf-8", errors="ignore")
+                            plain = re.sub(r"<[^>]+>", "", dtxt).strip()
+                            if len(plain) < 40:
+                                results["issues"].append(f"EMPTY/STUB DOCX INSIDE ZIP {zip_path}: '{zmember}' ({len(plain)} chars)")
+            elif low.endswith(".csv"):
+                raw = zf.read(zmember).decode("utf-8-sig", errors="replace")
+                bad_num = re.search(r'(?:^|[,:\s\[])(-?Infinity|NaN)(?:$|[,:\s\]])', raw)
+                if bad_num:
+                    results["issues"].append(
+                        f"NUMERIC SANITY ERROR INSIDE ZIP {zip_path} ('{zmember}'): literal '{bad_num.group(1)}'"
+                    )
+                if "register" in os.path.basename(low):
+                    _audit_register_csv(f"{zip_path}!{zmember}", raw, results)
+            elif low.endswith(".json"):
+                raw = zf.read(zmember).decode("utf-8-sig", errors="replace")
+                json.loads(raw)
+                bad_num = re.search(r'(?:^|[,:\s\[\{])(-?Infinity|NaN)(?:$|[,:\s\]\}])', raw)
+                if bad_num:
+                    results["issues"].append(
+                        f"NUMERIC SANITY ERROR INSIDE ZIP {zip_path} ('{zmember}'): literal '{bad_num.group(1)}'"
+                    )
+            elif low.endswith(".dxf"):
+                data = zf.read(zmember)
+                with _tempfile.NamedTemporaryFile(suffix=".dxf", delete=True) as tmp:
+                    tmp.write(data)
+                    tmp.flush()
+                    _audit_dxf_file(f"{zip_path}!{zmember}", pathlib.Path(tmp.name), {}, results)
+            elif low.endswith(".ifc"):
+                data = zf.read(zmember)
+                if b"ISO-10303-21" not in data[:64]:
+                    results["issues"].append(f"INVALID IFC INSIDE ZIP {zip_path}: '{zmember}' missing STEP header")
+                else:
+                    with _tempfile.NamedTemporaryFile(suffix=".ifc", delete=True) as tmp:
+                        tmp.write(data)
+                        tmp.flush()
+                        _audit_ifc_file(f"{zip_path}!{zmember}", pathlib.Path(tmp.name), results)
+        except Exception as exc:
+            results["issues"].append(f"ZIP MEMBER ERROR in {zip_path} ('{zmember}'): {str(exc)[:140]}")
+
 
 def check_file(p: pathlib.Path, misplaced: bool = False):
     try:
@@ -257,12 +424,24 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
                 if bad:
                     results["issues"].append(f"CORRUPT ZIP archive: {p} (bad member {bad})")
                 rec["members"] = names[:20]
+                if not bad and names:
+                    _audit_zip_members(p, zf, names, results)
         except Exception as exc:
             results["issues"].append(f"INVALID ZIP archive: {p} ({exc})")
     elif ext == ".py":
         try:
             import py_compile
             py_compile.compile(str(p), doraise=True)
+            norm_py = str(p).replace("\\", "/").lower()
+            if "/output/" in norm_py:
+                py_txt = p.read_text(encoding="utf-8", errors="ignore")
+                if "ifcopenshell" in py_txt:
+                    rec["uses_ifcopenshell"] = True
+                    if "validate" not in py_txt:
+                        results["issues"].append(
+                            f"IFC SCRIPT MISSING SCHEMA CHECK: {p} imports ifcopenshell but never calls "
+                            "ifcopenshell.validate — run it to write an IFC and validate EXPRESS rules before finishing."
+                        )
         except Exception as exc:
             results["issues"].append(f"PYTHON SYNTAX ERROR in {p}: {exc}")
     elif ext == ".json":
@@ -286,6 +465,8 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
                 results["issues"].append(
                     f"NUMERIC SANITY ERROR in {p}: found literal '{bad_num.group(1)}' in deliverable output."
                 )
+            if "register" in p.name.lower():
+                _audit_register_csv(str(p), raw_txt, results)
         except OSError:
             pass
     elif ext == ".ifc":
@@ -295,6 +476,10 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
                 results["issues"].append(
                     f"INVALID IFC FORMAT: {p} ({size} B) does not start with ISO-10303-21 STEP header."
                 )
+            elif "/output/" in str(p).replace("\\", "/").lower() or not any(
+                seg in str(p).replace("\\", "/").lower() for seg in ("/project/", "/inputs/", "/reference/")
+            ):
+                _audit_ifc_file(str(p), p, results)
         except OSError:
             pass
     elif ext == ".dxf":
@@ -306,6 +491,10 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
                 results["issues"].append(
                     f"INVALID DXF FORMAT: {p} ({size} B) does not have a valid ASCII or binary DXF header."
                 )
+            elif "/output/" in str(p).replace("\\", "/").lower() or not any(
+                seg in str(p).replace("\\", "/").lower() for seg in ("/project/", "/inputs/", "/reference/")
+            ):
+                _audit_dxf_file(str(p), p, rec, results)
         except OSError:
             pass
     results["files"].append(rec)
@@ -335,7 +524,7 @@ def parse_probe_output(raw_output: str) -> dict[str, Any]:
   """Parses JSON returned by `PROBE_SCRIPT`, failing gracefully if absent."""
   text = (raw_output or "").strip()
   if not text:
-    return {"files": [], "misplaced": [], "issues": []}
+    return {"files": [], "misplaced": [], "issues": [], "warnings": [], "validators": {}}
   for candidate in (text, text[text.find("{") :] if "{" in text else ""):
     if not candidate:
       continue
@@ -346,10 +535,12 @@ def parse_probe_output(raw_output: str) -> dict[str, Any]:
             "files": data.get("files") or [],
             "misplaced": data.get("misplaced") or [],
             "issues": [str(i) for i in (data.get("issues") or [])],
+            "warnings": [str(w) for w in (data.get("warnings") or [])],
+            "validators": dict(data.get("validators") or {}),
         }
     except json.JSONDecodeError:
       continue
-  return {"files": [], "misplaced": [], "issues": []}
+  return {"files": [], "misplaced": [], "issues": [], "warnings": [], "validators": {}}
 
 
 def format_probe_summary(probe: dict[str, Any]) -> str:
@@ -359,8 +550,20 @@ def format_probe_summary(probe: dict[str, Any]) -> str:
   lines = [f"On-disk deliverable probe: {len(files)} file(s) inspected, {len(issues)} issue(s)."]
   for f in files[:20]:
     members = f.get("members")
+    dxf_layers = f.get("dxf_layers")
     suffix = f" [zip members: {', '.join(members[:10])}]" if members else ""
+    if dxf_layers:
+      suffix += f" [dxf entities={f.get('dxf_entities', 0)} layers={dxf_layers}]"
     lines.append(f"  - {f.get('path')} ({f.get('size', 0):,} B){suffix}")
+  warnings = probe.get("warnings") or []
+  validators = probe.get("validators") or {}
+  if validators:
+    vtxt = ", ".join(f"{k}={v}" for k, v in sorted(validators.items()))
+    lines.append(f"Validators: {vtxt}")
+  if warnings:
+    lines.append("VALIDATION WARNINGS (checks NOT performed — do NOT claim verified):")
+    for idx, w in enumerate(warnings[:10], start=1):
+      lines.append(f"  {idx}. {w}")
   if issues:
     lines.append("DETERMINISTIC FILE/FORMAT FAILURES (must fix before finishing):")
     for idx, issue in enumerate(issues[:15], start=1):
