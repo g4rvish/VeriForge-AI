@@ -291,3 +291,64 @@ def build_state_card(
   if provenance is not None and provenance.records:
     sections.append(provenance.compact_table(max_rows=20))
   return "\n\n".join(sections)
+
+
+_DAILY_QUOTA_RE = re.compile(
+    r"(generaterequestsperday|requests per day limit|per[- ]day limit|"
+    r"daily quota|quota exceeded.*day)",
+    re.IGNORECASE,
+)
+
+
+def is_daily_quota_error(message: str) -> bool:
+  """Returns True when an HTTP 429 error reflects daily RPD exhaustion.
+
+  Daily limits cannot recover within seconds/minutes of backoff retries; failing
+  fast prevents burning time and spamming exhausted endpoints.
+  """
+  return bool(_DAILY_QUOTA_RE.search(message or ""))
+
+
+class ProgressStallTracker:
+  """Detects sustained lack of productive workspace progress across turns.
+
+  A turn counts as stalled only when the workspace fingerprint is unchanged AND
+  no new effective file writes/edits occurred. Set `max_stall_turns=0` to
+  disable.
+  """
+
+  def __init__(self, max_stall_turns: int = 0):
+    self.max_stall_turns = max(0, int(max_stall_turns))
+    self.stalled_turns = 0
+    self._last_fp: str | None = None
+
+  def record_turn(
+      self,
+      workspace_fp: str | None,
+      *,
+      mutated: bool = False,
+      tool_names: tuple[str, ...] = (),
+  ) -> str | None:
+    """Updates stall counter; returns a stop reason string if tripped."""
+    if self.max_stall_turns <= 0:
+      return None
+    if mutated:
+      self.stalled_turns = 0
+      self._last_fp = workspace_fp
+      return None
+    if workspace_fp is not None and self._last_fp is not None and workspace_fp != self._last_fp:
+      self.stalled_turns = 0
+      self._last_fp = workspace_fp
+      return None
+    if workspace_fp is not None and self._last_fp is None:
+      self._last_fp = workspace_fp
+    if not tool_names:
+      # Conversational / planning turn without tool execution.
+      return None
+    self.stalled_turns += 1
+    if self.stalled_turns >= self.max_stall_turns:
+      return (
+          f"Stopped after {self.stalled_turns} consecutive turns with no "
+          "measurable workspace progress (stall guard)."
+      )
+    return None

@@ -42,7 +42,14 @@ from typing import Any
 
 import openai
 import taskbridge
-from veriforge.repair.budget import BashRepeatGuard, BudgetLimits, BudgetTracker, FileReadCache
+from veriforge.repair.budget import (
+    BashRepeatGuard,
+    BudgetLimits,
+    BudgetTracker,
+    FileReadCache,
+    ProgressStallTracker,
+    is_daily_quota_error,
+)
 from veriforge.verification.file_probe import (
     PROBE_SCRIPT,
     check_expected_deliverable_paths,
@@ -90,6 +97,7 @@ VERIFORGE_MAX_REPAIR_ROUNDS = int(os.environ.get("VERIFORGE_MAX_REPAIR_ROUNDS", 
 READ_CACHE_ENABLED = os.environ.get("READ_CACHE_ENABLED", "1") == "1"
 MAX_TASK_TOKENS = int(os.environ.get("MAX_TASK_TOKENS", "0"))
 MAX_LLM_CALLS = int(os.environ.get("MAX_LLM_CALLS", "0"))
+VERIFORGE_MAX_STALL_TURNS = int(os.environ.get("VERIFORGE_MAX_STALL_TURNS", "25"))
 MAX_TASK_COST_USD = float(os.environ.get("MAX_TASK_COST_USD", "0"))
 PROMPT_USD_PER_1M = float(os.environ.get("PROMPT_USD_PER_1M", "0"))
 COMPLETION_USD_PER_1M = float(os.environ.get("COMPLETION_USD_PER_1M", "0"))
@@ -190,6 +198,14 @@ container, so they are real files of that format.
   (2) physical magnitude sanity (no NaN/Inf/impossible deflections or costs), (3) EVERY hard constraint in
   /tmp/veriforge_constraints.json, (4) ZERO unfilled template cells/placeholders (#REF!, #DIV/0!, TBD, None),
   and (5) every deliverable exists at the EXACT required path and filename, is non-empty, and opens cleanly.
+- When revising provided guide specifications, templates, or schedules, EDIT them in place preserving section
+  numbering, headings, layers, and substantive length — never replace a full template with a short stub.
+- Extract PDF text once to a temporary .txt file instead of calling pdftotext repeatedly on the same document.
+- Before packaging a ZIP or finishing: (a) cross-check that counts/totals/IDs match across related CSV/XLSX/BOM/
+  schedule deliverables and exist in governing source documents, (b) re-open generated DXF files with ezdxf to
+  verify required layers and non-empty rows, (c) run ifcopenshell.validate plus 3D AABB clash and source-to-consumer
+  connectivity checks on generated IFC/routing models, and (d) confirm every row of any deliverable constraint
+  register has real cited evidence and numeric Actual vs Expected values (no blank/TBD placeholders).
 - If any check fails, repair the solution WITHOUT breaking already-passing hard constraints and re-verify;
   if an issue cannot be resolved, state it honestly in your final summary.
 - You have about {minutes} minutes in total; the time left is shown after the results of your tools.
@@ -882,6 +898,7 @@ class Agent:
     )
     self.read_cache = FileReadCache(enabled=READ_CACHE_ENABLED)
     self.bash_guard = BashRepeatGuard(max_repeats=2)
+    self.stall_tracker = ProgressStallTracker(max_stall_turns=VERIFORGE_MAX_STALL_TURNS)
     self.repair_rounds_used = 0
     self.repair_pending_verification = False
     self.last_verification_verdict = "NOT_RUN"
@@ -1027,6 +1044,20 @@ class Agent:
       left = self.session.time_left()
       if left is not None:
         self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]"
+      # Track productive workspace progress so runaway loops fail fast.
+      turn_tools = tuple(
+          (c.get("name") or (c.get("function") or {}).get("name") or "")
+          for c in reply.calls.values()
+      )
+      turn_mutated = any(n in ("write_file", "edit_file") for n in turn_tools)
+      if turn_tools:
+        fp_now = await self._workspace_fingerprint()
+        stall_msg = self.stall_tracker.record_turn(
+            fp_now, mutated=turn_mutated, tool_names=turn_tools
+        )
+        if stall_msg:
+          await self.session.log(f"veriforge stall stop: {stall_msg}")
+          return await self.finish(stall_msg)
       if self.prompt_tokens > self.compact_at():
         await self.compact()
 
@@ -1240,19 +1271,42 @@ class Agent:
             ),
         },
     ]
-    try:
-      reply = await self.stream(review_messages, "none", self.finish_margin)
-      await self.report(reply)
-    except (openai.OpenAIError, StreamCut, asyncio.TimeoutError, CutOff) as exc:
-      reason = f"Reviewer call failed or timed out: {str(exc)[:180]}"
+    result = None
+    last_exc: Exception | None = None
+    for attempt in range(2):
+      msgs = review_messages if attempt == 0 else (
+          review_messages + [{
+              "role": "user",
+              "content": (
+                  "Your previous review response was empty or unparseable. "
+                  'Reply ONLY with valid JSON: {"verdict": "PASS" | "FAIL", "issues": [...]}.'
+              ),
+          }]
+      )
+      try:
+        reply = await self.stream(msgs, "none", self.finish_margin)
+        await self.report(reply)
+      except (openai.OpenAIError, StreamCut, asyncio.TimeoutError, CutOff) as exc:
+        last_exc = exc
+        if is_daily_quota_error(str(exc)):
+          break
+        if attempt == 0:
+          await asyncio.sleep(2)
+          continue
+        break
+      result = parse_review_response(visible(reply.text))
+      if visible(reply.text).strip():
+        break  # Only retry truly empty reviewer responses (avoids wasting calls on verbose text).
+    if result is None:
+      exc_txt = str(last_exc)[:180] if last_exc else "unknown error"
+      reason = f"Reviewer call failed or timed out: {exc_txt}"
       self.last_verification_verdict = "SKIPPED"
       self.last_verification_details = reason
       self.repair_pending_verification = False
       await self.session.log(
-          f"veriforge review phase={phase} verdict=SKIPPED passed=False reason={str(exc)[:140]}"
+          f"veriforge review phase={phase} verdict=SKIPPED passed=False reason={exc_txt[:140]}"
       )
       return ("SKIPPED", reason)
-    result = parse_review_response(visible(reply.text))
     self.repair_pending_verification = False
     await self.session.log(
         f"veriforge review phase={phase} verdict={result.verdict} passed={result.passed} "
@@ -1421,6 +1475,11 @@ class Agent:
       except openai.APIStatusError as exc:
         if exc.status_code == 400 and await self.remedy(str(exc)):
           continue
+        if exc.status_code == 429 and is_daily_quota_error(str(exc)):
+          await self.session.log(
+              f"daily quota exhausted (no backoff retry): {str(exc)[:220]}"
+          )
+          raise
         if not (exc.status_code in (408, 409, 429) or exc.status_code >= 500):
           raise
         failure = exc
