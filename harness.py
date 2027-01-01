@@ -938,6 +938,15 @@ class Agent:
         if left is None
         else min(FINISH_MARGIN_SEC, max(left, 0) / 4)
     )
+    req_files = extract_required_filenames(self.session.instruction)
+    user_instruction = self.session.instruction
+    if req_files:
+      user_instruction += (
+          "\n\n[VeriForge Exact Deliverable Check — required exact filename(s): "
+          + ", ".join(req_files)
+          + ". Verify spelling/casing character-for-character before saving, "
+          "never substitute an input filename stem, and never overwrite *_v1 reference files.]"
+      )
     self.messages = [
         {
             "role": "system",
@@ -947,7 +956,7 @@ class Agent:
                 minutes=int(left / 60) if left else "unlimited",
             ),
         },
-        {"role": "user", "content": self.session.instruction},
+        {"role": "user", "content": user_instruction},
     ]
     # head: the text of an answer cut off at the output limit
     nudges, head = 0, ""

@@ -173,9 +173,13 @@ def check_required_filenames(
     near = difflib.get_close_matches(req, same_ext_bases, n=2, cutoff=0.6)
     if near:
       near_paths = [p for nb in near for p in present_by_base.get(nb, [])][:3]
+      wd = str(probe.get("workdir") or "").rstrip("/")
+      dest = f"{wd}/{req}" if wd else req
+      src_pick = next((p for p in near_paths if "_v1" not in posixpath.basename(p).lower()), near_paths[0])
       issues.append(
           f"MISSING REQUIRED FILENAME: exact file '{req}' was NOT found inside workdir (or is 0 bytes)! "
-          f"Closest match on disk: {near_paths} — check spelling/casing against the prompt and save/copy to the exact required filename '{req}'."
+          f"Closest match on disk: {near_paths}. "
+          f"EXACT FIX: run `cp \"{src_pick}\" \"{dest}\"` (do NOT run chmod and do NOT overwrite any *_v1 reference file)."
       )
     else:
       issues.append(
