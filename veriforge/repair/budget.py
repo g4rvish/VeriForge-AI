@@ -50,6 +50,11 @@ class BudgetTracker:
     self.completion_tokens = 0
     self.cached_tokens = 0
     self.llm_calls = 0
+    self.api_attempts = 0
+    self.worker_calls = 0
+    self.reviewer_calls = 0
+    self.compaction_calls = 0
+    self.retry_attempts = 0
 
   @property
   def total_tokens(self) -> int:
@@ -63,6 +68,18 @@ class BudgetTracker:
         + self.cached_tokens * self.limits.cached_usd_per_1m
         + self.completion_tokens * self.limits.completion_usd_per_1m
     ) / 1_000_000.0
+
+  def record_attempt(self, role: str = "worker", is_retry: bool = False) -> None:
+    """Counts every outgoing HTTP request, including retries and usage-less calls."""
+    self.api_attempts += 1
+    if is_retry:
+      self.retry_attempts += 1
+    if role == "reviewer":
+      self.reviewer_calls += 1
+    elif role == "compaction":
+      self.compaction_calls += 1
+    else:
+      self.worker_calls += 1
 
   def record(
       self,
@@ -78,8 +95,13 @@ class BudgetTracker:
   def check_limit(self) -> str | None:
     """Returns a stop-reason string if any configured cap is exceeded."""
     lim = self.limits
-    if lim.max_llm_calls > 0 and self.llm_calls >= lim.max_llm_calls:
-      return f"Reached MAX_LLM_CALLS limit ({self.llm_calls}/{lim.max_llm_calls})."
+    used_calls = max(self.llm_calls, self.api_attempts)
+    if lim.max_llm_calls > 0 and used_calls >= lim.max_llm_calls:
+      return (
+          f"Reached MAX_LLM_CALLS limit ({used_calls}/{lim.max_llm_calls}; "
+          f"worker={self.worker_calls}, reviewer={self.reviewer_calls}, "
+          f"compaction={self.compaction_calls}, retries={self.retry_attempts})."
+      )
     if lim.max_total_tokens > 0 and self.total_tokens >= lim.max_total_tokens:
       return f"Reached MAX_TASK_TOKENS limit ({self.total_tokens:,}/{lim.max_total_tokens:,})."
     if lim.max_cost_usd > 0 and self.estimated_cost_usd >= lim.max_cost_usd:
@@ -99,9 +121,13 @@ class BudgetTracker:
         )
         else ""
     )
+    used_calls = max(self.llm_calls, self.api_attempts)
     return (
-        f"Budget: {self.llm_calls} calls, {self.prompt_tokens:,} in "
-        f"({self.cached_tokens:,} cached), {self.completion_tokens:,} out{cost_part}"
+        f"Budget: {used_calls} calls "
+        f"(worker={self.worker_calls}, reviewer={self.reviewer_calls}, "
+        f"compaction={self.compaction_calls}, retries={self.retry_attempts}), "
+        f"{self.prompt_tokens:,} in ({self.cached_tokens:,} cached), "
+        f"{self.completion_tokens:,} out{cost_part}"
     )
 
 
@@ -310,17 +336,20 @@ def is_daily_quota_error(message: str) -> bool:
 
 
 class ProgressStallTracker:
-  """Detects sustained lack of productive workspace progress across turns.
+  """Detects sustained lack of productive progress across turns.
 
-  A turn counts as stalled only when the workspace fingerprint is unchanged AND
-  no new effective file writes/edits occurred. Set `max_stall_turns=0` to
-  disable.
+  Legitimate read-only engineering analysis (reading *new* files, running *new*
+  inspection queries) counts as progress and resets the counter. A turn counts
+  as stalled ONLY when the workspace fingerprint is unchanged, no file mutation
+  occurred, AND every tool call repeated an already-seen action signature.
+  Set `max_stall_turns=0` to disable.
   """
 
   def __init__(self, max_stall_turns: int = 0):
     self.max_stall_turns = max(0, int(max_stall_turns))
     self.stalled_turns = 0
     self._last_fp: str | None = None
+    self._seen_actions: set[str] = set()
 
   def record_turn(
       self,
@@ -328,6 +357,7 @@ class ProgressStallTracker:
       *,
       mutated: bool = False,
       tool_names: tuple[str, ...] = (),
+      action_sigs: tuple[str, ...] = (),
   ) -> str | None:
     """Updates stall counter; returns a stop reason string if tripped."""
     if self.max_stall_turns <= 0:
@@ -335,20 +365,28 @@ class ProgressStallTracker:
     if mutated:
       self.stalled_turns = 0
       self._last_fp = workspace_fp
+      self._seen_actions.update(action_sigs)
       return None
     if workspace_fp is not None and self._last_fp is not None and workspace_fp != self._last_fp:
       self.stalled_turns = 0
       self._last_fp = workspace_fp
+      self._seen_actions.update(action_sigs)
       return None
     if workspace_fp is not None and self._last_fp is None:
       self._last_fp = workspace_fp
     if not tool_names:
       # Conversational / planning turn without tool execution.
       return None
+    if action_sigs:
+      has_new_action = any(sig not in self._seen_actions for sig in action_sigs)
+      self._seen_actions.update(action_sigs)
+      if has_new_action:
+        self.stalled_turns = 0
+        return None
     self.stalled_turns += 1
     if self.stalled_turns >= self.max_stall_turns:
       return (
           f"Stopped after {self.stalled_turns} consecutive turns with no "
-          "measurable workspace progress (stall guard)."
+          "measurable workspace progress or new inspections (stall guard)."
       )
     return None

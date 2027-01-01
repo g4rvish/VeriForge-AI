@@ -188,7 +188,7 @@ PROBE_SCRIPT = r"""
 import json, os, pathlib, re, sys, zipfile
 
 workdir = pathlib.Path(sys.argv[1]).resolve()
-results = {"workdir": str(workdir), "files": [], "misplaced": [], "issues": []}
+results = {"workdir": str(workdir), "files": [], "misplaced": [], "issues": [], "warnings": [], "validators": {}}
 
 import csv as _csv, io as _io, tempfile as _tempfile
 
@@ -235,12 +235,17 @@ def _audit_ifc_file(label: str, path_obj: pathlib.Path, results: dict):
     try:
         import ifcopenshell
         import ifcopenshell.validate
-    except Exception:
+    except Exception as exc:
+        results["validators"]["ifcopenshell"] = "unavailable"
+        results["warnings"].append(
+            f"VALIDATOR UNAVAILABLE (ifcopenshell): IFC schema/EXPRESS validation NOT performed on {label} ({exc})."
+        )
         return
+    results["validators"]["ifcopenshell"] = getattr(ifcopenshell, "__version__", "installed")
     try:
         model = ifcopenshell.open(str(path_obj))
         logger = ifcopenshell.validate.json_logger()
-        ifcopenshell.validate.validate(model, logger)
+        ifcopenshell.validate.validate(model, logger, express_rules=True)
         errs = list(getattr(logger, "statements", []) or [])
         if errs:
             first = str(errs[0].get("message", errs[0]))[:160] if isinstance(errs[0], dict) else str(errs[0])[:160]
@@ -253,8 +258,13 @@ def _audit_ifc_file(label: str, path_obj: pathlib.Path, results: dict):
 def _audit_dxf_file(label: str, path_obj: pathlib.Path, rec: dict, results: dict):
     try:
         import ezdxf
-    except Exception:
+    except Exception as exc:
+        results["validators"]["ezdxf"] = "unavailable"
+        results["warnings"].append(
+            f"VALIDATOR UNAVAILABLE (ezdxf): DXF layer/entity validation NOT performed on {label} ({exc})."
+        )
         return
+    results["validators"]["ezdxf"] = getattr(ezdxf, "__version__", "installed")
     try:
         doc = ezdxf.readfile(str(path_obj))
         msp = doc.modelspace()
@@ -514,7 +524,7 @@ def parse_probe_output(raw_output: str) -> dict[str, Any]:
   """Parses JSON returned by `PROBE_SCRIPT`, failing gracefully if absent."""
   text = (raw_output or "").strip()
   if not text:
-    return {"files": [], "misplaced": [], "issues": []}
+    return {"files": [], "misplaced": [], "issues": [], "warnings": [], "validators": {}}
   for candidate in (text, text[text.find("{") :] if "{" in text else ""):
     if not candidate:
       continue
@@ -525,10 +535,12 @@ def parse_probe_output(raw_output: str) -> dict[str, Any]:
             "files": data.get("files") or [],
             "misplaced": data.get("misplaced") or [],
             "issues": [str(i) for i in (data.get("issues") or [])],
+            "warnings": [str(w) for w in (data.get("warnings") or [])],
+            "validators": dict(data.get("validators") or {}),
         }
     except json.JSONDecodeError:
       continue
-  return {"files": [], "misplaced": [], "issues": []}
+  return {"files": [], "misplaced": [], "issues": [], "warnings": [], "validators": {}}
 
 
 def format_probe_summary(probe: dict[str, Any]) -> str:
@@ -543,6 +555,15 @@ def format_probe_summary(probe: dict[str, Any]) -> str:
     if dxf_layers:
       suffix += f" [dxf entities={f.get('dxf_entities', 0)} layers={dxf_layers}]"
     lines.append(f"  - {f.get('path')} ({f.get('size', 0):,} B){suffix}")
+  warnings = probe.get("warnings") or []
+  validators = probe.get("validators") or {}
+  if validators:
+    vtxt = ", ".join(f"{k}={v}" for k, v in sorted(validators.items()))
+    lines.append(f"Validators: {vtxt}")
+  if warnings:
+    lines.append("VALIDATION WARNINGS (checks NOT performed — do NOT claim verified):")
+    for idx, w in enumerate(warnings[:10], start=1):
+      lines.append(f"  {idx}. {w}")
   if issues:
     lines.append("DETERMINISTIC FILE/FORMAT FAILURES (must fix before finishing):")
     for idx, issue in enumerate(issues[:15], start=1):

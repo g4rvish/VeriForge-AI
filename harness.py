@@ -203,7 +203,7 @@ container, so they are real files of that format.
 - Extract PDF text once to a temporary .txt file instead of calling pdftotext repeatedly on the same document.
 - Before packaging a ZIP or finishing: (a) cross-check that counts/totals/IDs match across related CSV/XLSX/BOM/
   schedule deliverables and exist in governing source documents, (b) re-open generated DXF files with ezdxf to
-  verify required layers and non-empty rows, (c) run ifcopenshell.validate plus 3D AABB clash and source-to-consumer
+  verify required layers and non-empty rows, (c) run ifcopenshell.validate(..., express_rules=True) plus 3D AABB clash and source-to-consumer
   connectivity checks on generated IFC/routing models, and (d) confirm every row of any deliverable constraint
   register has real cited evidence and numeric Actual vs Expected values (no blank/TBD placeholders).
 - If any check fails, repair the solution WITHOUT breaking already-passing hard constraints and re-verify;
@@ -1052,8 +1052,16 @@ class Agent:
       turn_mutated = any(n in ("write_file", "edit_file") for n in turn_tools)
       if turn_tools:
         fp_now = await self._workspace_fingerprint()
+        action_sigs = tuple(
+            f"{(c.get('name') or (c.get('function') or {}).get('name') or '')}:"
+            f"{json.dumps(arg, sort_keys=True)[:180]}"
+            for c, arg in zip(reply.calls.values(), arguments)
+        )
         stall_msg = self.stall_tracker.record_turn(
-            fp_now, mutated=turn_mutated, tool_names=turn_tools
+            fp_now,
+            mutated=turn_mutated,
+            tool_names=turn_tools,
+            action_sigs=action_sigs,
         )
         if stall_msg:
           await self.session.log(f"veriforge stall stop: {stall_msg}")
@@ -1284,7 +1292,9 @@ class Agent:
           }]
       )
       try:
-        reply = await self.stream(msgs, "none", self.finish_margin)
+        reply = await self._call_stream(
+            msgs, "none", self.finish_margin, role="reviewer", is_retry=(attempt > 0)
+        )
         await self.report(reply)
       except (openai.OpenAIError, StreamCut, asyncio.TimeoutError, CutOff) as exc:
         last_exc = exc
@@ -1434,6 +1444,20 @@ class Agent:
       found.pop()
     return "\n\n".join(found)
 
+  async def _call_stream(
+      self,
+      messages: list[dict[str, Any]],
+      tool_choice: str,
+      reserve: float,
+      head: str | None = None,
+      *,
+      role: str = "worker",
+      is_retry: bool = False,
+  ) -> Reply:
+    """Counts every outgoing LLM request before invoking `stream()`."""
+    self.budget.record_attempt(role=role, is_retry=is_retry)
+    return await self.stream(messages, tool_choice, reserve, head)
+
   async def complete(
       self,
       tool_choice: str = "auto",
@@ -1465,9 +1489,17 @@ class Agent:
     """
     reserve = self.finish_margin if reserve is None else reserve
     waits = iter(RETRY_WAITS)
+    attempt_idx = 0
     while True:
       try:
-        reply = await self.stream(self.messages, tool_choice, reserve, head)
+        reply = await self._call_stream(
+            self.messages,
+            tool_choice,
+            reserve,
+            head,
+            role="worker",
+            is_retry=(attempt_idx > 0),
+        )
         if reply.finish is None:
           raise StreamCut("the stream ended without a finish reason")
         await self.record(reply)
@@ -1503,6 +1535,7 @@ class Agent:
       await self.session.log(
           f"model call failed ({str(failure)[:300]}); again in {wait}s"
       )
+      attempt_idx += 1
       await asyncio.sleep(wait)
 
   async def remedy(self, error: str) -> bool:
@@ -2185,10 +2218,11 @@ class Agent:
     if cut < 10:  # too few turns to be worth a notes call
       return bool(cuts)
     try:
-      notes = await self.stream(
+      notes = await self._call_stream(
           self.messages[:cut] + [{"role": "user", "content": SUMMARY_PROMPT}],
           "none",
           self.finish_margin,
+          role="compaction",
       )
     except (openai.APIError, StreamCut, asyncio.TimeoutError) as exc:
       await self.session.log(
