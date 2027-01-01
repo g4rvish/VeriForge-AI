@@ -98,6 +98,7 @@ READ_CACHE_ENABLED = os.environ.get("READ_CACHE_ENABLED", "1") == "1"
 MAX_TASK_TOKENS = int(os.environ.get("MAX_TASK_TOKENS", "0"))
 MAX_LLM_CALLS = int(os.environ.get("MAX_LLM_CALLS", "0"))
 VERIFORGE_MAX_STALL_TURNS = int(os.environ.get("VERIFORGE_MAX_STALL_TURNS", "25"))
+VERIFORGE_REVIEW_RESERVE_CALLS = int(os.environ.get("VERIFORGE_REVIEW_RESERVE_CALLS", "25"))
 MAX_TASK_COST_USD = float(os.environ.get("MAX_TASK_COST_USD", "0"))
 PROMPT_USD_PER_1M = float(os.environ.get("PROMPT_USD_PER_1M", "0"))
 COMPLETION_USD_PER_1M = float(os.environ.get("COMPLETION_USD_PER_1M", "0"))
@@ -206,6 +207,13 @@ container, so they are real files of that format.
   verify required layers and non-empty rows, (c) run ifcopenshell.validate(..., express_rules=True) plus 3D AABB clash and source-to-consumer
   connectivity checks on generated IFC/routing models, and (d) confirm every row of any deliverable constraint
   register has real cited evidence and numeric Actual vs Expected values (no blank/TBD placeholders).
+- For reviews, dispositions, or approval/reply memos, NEVER assume PASS or conditional approval by default:
+  inspect ALL checklists, inspection records, correspondence, and governing codes first; explicitly distinguish
+  PASS vs FAIL vs INCONCLUSIVE (whenever required data is missing); cite exact clauses/defects; and list every
+  required corrective action before concluding.
+- In any deliverable constraint register, enumerate EVERY governing hard and soft requirement from the source
+  documents (never a partial sample of 1-2 rows) — omitting a requirement forfeits credit even when satisfied.
+- When outputting both spreadsheet (XLSX) and CSV schedules, verify row-by-row agreement in Python before packaging.
 - If any check fails, repair the solution WITHOUT breaking already-passing hard constraints and re-verify;
   if an issue cannot be resolved, state it honestly in your final summary.
 - You have about {minutes} minutes in total; the time left is shown after the results of your tools.
@@ -951,6 +959,31 @@ class Agent:
       if cap_hit:
         await self.session.log(f'veriforge budget stop: {cap_hit}')
         return await self.finish(cap_hit)
+      # Adaptive reserve: stop worker loop early so independent verification & repair
+      # always have reserved requests when MAX_LLM_CALLS is configured.
+      if (
+          VERIFORGE_ENABLE_REVIEW
+          and VERIFORGE_REVIEW_RESERVE_CALLS > 0
+          and self.budget.limits.max_llm_calls > VERIFORGE_REVIEW_RESERVE_CALLS
+          and self.last_verification_verdict == "NOT_RUN"
+      ):
+        used_now = max(self.budget.llm_calls, self.budget.api_attempts)
+        worker_cap = self.budget.limits.max_llm_calls - VERIFORGE_REVIEW_RESERVE_CALLS
+        if used_now >= worker_cap:
+          await self.session.log(
+              f"veriforge adaptive reserve: stopping worker at {used_now}/{self.budget.limits.max_llm_calls} "
+              f"to reserve {VERIFORGE_REVIEW_RESERVE_CALLS} calls for verification/repair"
+          )
+          verdict, feedback = await self.run_independent_review(
+              self.session.final_message or "(Worker paused at adaptive verification reserve.)"
+          )
+          if verdict == "PASS":
+            return self._format_final_answer(self.session.final_message, "PASS")
+          return self._format_final_answer(
+              self.session.final_message or "(Worker paused at adaptive verification reserve.)",
+              verdict,
+              feedback,
+          )
       try:
         reply = await self.complete(head=head)
       except OutOfTime:
