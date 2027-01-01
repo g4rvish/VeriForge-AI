@@ -72,3 +72,19 @@
 2. Measure ablation impact of `VERIFORGE_ENABLE_REVIEW=1` vs `0` and `READ_CACHE_ENABLED=1` vs `0` on the **Pareto frontier** (score vs. USD/task).
 3. Test multimodal `google-cloud/` models on drawing-heavy tasks (`data-hall-mep-routing`, `wind-diaphragm-shear`, `roof-deck-design`).
 4. Confirm exact Kaggle Rules/Discussion wording if generating `artifacts/` on a cheaper/different model than the `model_api` declared in `submission.yaml`.
+
+---
+
+## 5. Verified v0.5 / v0.5.1 Consolidation (2027-01-01)
+
+- **Integrated commits:** `b82ab26` (`exp/v05-engineering-guardrails`, frozen `v0.5`) + `7ebaedb` (`exp/v051-adaptive-budget`, adaptive verification reserve & generic evidence/register discipline).
+- **Verified offline & container checks:** `72/72` regression tests OK, `ifcopenshell.validate(..., express_rules=True)` verified inside `plebench-task-data-hall-mep-routing-offset`, `kit validate` OK, `kit build` OK, `kit artifacts` **`22/29` usable (`ok`)**.
+- **Latest score upgrades (old → new, genuine verifier outputs):**
+  - `backfeed-energization-reply`: `0.032787` (`v0.5`, `3.1-flash-lite`) → **`0.163934`** (`v0.5.1`, `3.5-flash-lite`, **`5.0×`**)
+  - `lv-cable-sizing`: `0.010909` (`v0.3`, `3.1-flash-lite`, judge `3.5-flash`) → **`0.081558`** (`v0.5.1`, `3.5-flash-lite`, judge `3.5-flash-lite`, **`7.5×`**; `register_rows: 1 → 10`, `sheet_row_agreement: 0.0 → 1.0`)
+  - `solar-supplemental-review`: **`0.129870`** kept (`v0.4`, `3.1-flash-lite`; `v0.5.1` on `3.5-flash-lite` scored `0.000` due to `Screening` vs `Screen` filename mismatch and was **not** imported)
+- **Aggregate verified stats (mixed local free-tier runs):**
+  - Accepted: **`22 / 29`** (`14` non-zero) | Sum: **`2.131239`**
+  - Garvish's 14-task avg: **`0.122791`** (`14/14`, sum `1.719074`)
+  - Team mean (22 accepted): **`0.096874`** | Team mean (all 29): **`0.073491`**
+- **Note on provenance:** `manifest.json` records `no harness` for `v0.5`/`v0.5.1` runs because they ran from non-git temporary local copies (`veriforge-v05-local`, `veriforge-v051-local`). Exact git SHAs (`b82ab26`, `7ebaedb`), models, and judges are documented in `docs/EXPERIMENT_TRACKER.csv`. Official submission requires a single frozen `google-cloud/<id>` evaluation run.

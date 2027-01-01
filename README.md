@@ -3,10 +3,13 @@
 **A self-verifying, cost-disciplined physical-engineering agent harness** for **Google – Agent Harness on Physical-Engineering's Last Exam (PLE)**, built on top of Google's `custom-openai` starter harness.
 
 > [!IMPORTANT]
-> **Status: Code Hardened & Locally Tested — Official `google-cloud/<id>` Run & `artifacts/` Pending**
-> - **Offline & container verification:** **PASS** (`60/60` unit + integration tests passing in `0.88 s`, `uid 1000` read-only Docker bundle `115 MiB` built in `41 s` — `plebench-serve:d59986075976e8e0`, live `kit validate`, `kit build`, `kit check` smoke + MCP + cancel, and live end-to-end Docker playground `PASS`).
-> - **Real official PLE verifier score (free-tier `gemini-3.5-flash-lite` dev run):** **`0.071429`** on `roof-deck-design` (`status: ok`, `parse_ok: true`, `register_precision: 1.0`, `O_raw: 0.8172`, `register=yes`, accepted non-empty `artifacts/`, ₹0 spent; `0.000` on local text-only `qwen3:8b` / `qwen2.5:3b`).
-> - **Official 29-task `artifacts/`:** **In progress (1/29 accepted so far)** — never fabricate scores or artifacts. Final submission requires running from a frozen commit and passing `kit artifacts` + `kit check`.
+> **Status: `v0.5.1` Integrated (`22 / 29` Dev Artifacts Accepted — Official `google-cloud/<id>` Run Pending)**
+> - **Offline & container verification:** **PASS** (`72/72` unit + integration + regression tests OK, `uid 1000` read-only Docker bundle `115 MiB`, live `ifcopenshell.validate(..., express_rules=True)` verified inside the task container, `kit validate`, `kit build`, and `kit artifacts` **22/29 `ok`**).
+> - **Dev-set progress (mixed local free-tier `gemini-3.1-flash-lite` / `gemini-3.5-flash-lite` runs, ₹0 spent; official submission remains pinned to `google-cloud/gpt-oss-120b`):**
+>   - **Accepted tasks:** **`22 / 29`** (**`14 / 22`** non-zero) — **sum `2.131239`**
+>   - **Team mean (22 accepted):** **`0.096874`** | **Team mean (all 29):** **`0.073491`**
+>   - **Garvish's 14-task average:** **`0.122791`** (`14/14` completed, sum **`1.719074`**)
+> - **Remaining blockers for official submission:** (1) 7 missing teammate tasks (`eor-review-corrections`, `engineers-estimate-check`, `footing-settlement-verification`, `fill-compaction-acceptance`, `shoring-design-verification`, `emergency-spillway-check`, `pre-application-capacity-response`); (2) official `google-cloud/<id>` evaluation run from a single frozen commit (`manifest.json` currently mixes `v0.3`/`v0.4`/`v0.5`/`v0.5.1` local runs); (3) reaching the Stage 2 mean score floor (`≥ 0.138`).
 
 ---
 
@@ -154,3 +157,39 @@ cd ../ple && uv run python -m kit build ../veriforge-ai
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE) (preserving Google LLC's copyright notice from the `custom-openai` starter harness).
+
+## Development Scoreboard (22 / 29 Accepted)
+
+> **Provenance notice:** Scores below are genuine `eval/run.py` verifier outputs from local free-tier runs (`gemini-3.1-flash-lite` / `gemini-3.5-flash-lite`, ₹0 additional spend) across `v0.3`–`v0.5.1`. Official `submission.yaml` remains pinned to `google-cloud/gpt-oss-120b`. Full per-run telemetry is tracked in [docs/EXPERIMENT_TRACKER.csv](docs/EXPERIMENT_TRACKER.csv).
+
+| Task ID | Owner | Score | Run Provenance |
+|---|---|---:|---|
+| `permission-to-operate-memo` | Garvish | **`0.340909`** | `veriforge-v05-b82ab26-gemini31flashl-permission-to-operate-memo-20270101-125812` |
+| `solar-witness-test-package` | Garvish | **`0.268657`** | `veriforge-v05-b82ab26-gemini31flashl-solar-witness-test-package-20270101-124647` |
+| `les-mesh-resolution` | Garvish | **`0.243902`** | `veriforge-v05-b82ab26-gemini35flashl-les-mesh-resolution-20270101-144823` |
+| `frame-extension-method` | Teammate | **`0.208600`** | `veriforge-ai-20261231-064948` |
+| `fire-test-validation-memo` | Garvish | **`0.187500`** | `veriforge-v05-b82ab26-gemini31flashl-fire-test-validation-memo-20270101-140009` |
+| `backfeed-energization-reply` | Garvish | **`0.163934`** | `veriforge-v051-7ebaedb-gemini35flashl-backfeed-energization-reply-20270101-153349` |
+| `fire-solve-convergence` | Garvish | **`0.155039`** | `veriforge-v05-b82ab26-gemini31flashl-fire-solve-convergence-20270101-140602` |
+| `solar-supplemental-review` | Garvish | **`0.129870`** | `veriforge-v04-gemini31flashl-solar-supplemental-review-20270101-100322` |
+| `roof-deck-design` | Teammate | **`0.095238`** | `veriforge-ai-20261231-171739` |
+| `seismic-diaphragm-shear` | Teammate | **`0.082353`** | `veriforge-ai-20261231-061649` |
+| `lv-cable-sizing` | Garvish | **`0.081558`** | `veriforge-v051-7ebaedb-gemini35flashl-lv-cable-sizing-20270101-154248` |
+| `cooling-water-flush-plan` | Garvish | **`0.077778`** | `veriforge-free-cooling-water-flush-plan-20261231-105154` |
+| `division-26-specifications` | Garvish | **`0.069927`** | `veriforge-free-gemini31flas-division-26-specifications-20261231-114648` |
+| `landscape-sheet-revision` | Teammate | **`0.025974`** | `veriforge-ai-20261231-105838` |
+| `data-center-site-model` | Teammate | **`0.000000`** | `veriforge-ai-20261231-092259` |
+| `data-hall-device-takeoff` | Garvish | **`0.000000`** | `veriforge-free-gemini31flas-data-hall-device-takeoff-20261231-114157` |
+| `data-hall-mep-routing` | Garvish | **`0.000000`** | `veriforge-free-data-hall-mep-routing-20261231-104140` |
+| `data-hall-mep-routing-offset` | Garvish | **`0.000000`** | `veriforge-free-gemini31flas-data-hall-mep-routing-offset-20261231-113408` |
+| `foundation-strategy` | Teammate | **`0.000000`** | `veriforge-ai-20261231-111003` |
+| `heat-rejection-life-cycle-cost` | Garvish | **`0.000000`** | `veriforge-free-31fl-heat-rejection-life-cycle-cost-20261231-112546` |
+| `mv-conveyance-study` | Teammate | **`0.000000`** | `veriforge-ai-20261231-113022` |
+| `wind-diaphragm-shear` | Teammate | **`0.000000`** | `veriforge-ai-20261231-060204` |
+| `emergency-spillway-check` | Teammate | *missing* | — |
+| `engineers-estimate-check` | Teammate | *missing* | — |
+| `eor-review-corrections` | Teammate | *missing* | — |
+| `fill-compaction-acceptance` | Teammate | *missing* | — |
+| `footing-settlement-verification` | Teammate | *missing* | — |
+| `pre-application-capacity-response` | Teammate | *missing* | — |
+| `shoring-design-verification` | Teammate | *missing* | — |
