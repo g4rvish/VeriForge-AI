@@ -162,6 +162,67 @@ class TestConstraintRegisterAudit(unittest.TestCase):
     self.assertIn("PERSISTED CONSTRAINT REGISTER", injected)
     self.assertIn("Fire separation", injected)
 
+  def test_compact_skips_retrying_empty_notes_until_cooldown_expires(self):
+    class _Sess:
+      workdir = "/app"
+      instruction = "Test compaction cooldown."
+      mcp_servers = []
+      limits = {"exec_timeout_sec": 60}
+      logs = []
+
+      def time_left(self):
+        return 1800.0
+
+      async def log(self, text):
+        self.logs.append(text)
+
+      async def usage(self, *a):
+        pass
+
+      async def exec(self, command, timeout_sec=120):
+        return {"exit_code": 1, "output": ""}
+
+    session = _Sess()
+    agent = harness.Agent(session)
+    agent.messages = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "task"},
+    ] + [
+        {"role": "assistant", "content": f"step {i}"} if i % 2 == 0 else {"role": "user", "content": f"ok {i}"}
+        for i in range(18)
+    ]
+
+    calls = 0
+
+    class _Notes:
+      def __init__(self, text, finish="stop"):
+        self.text = text
+        self.finish = finish
+        self.usage = None
+
+    async def empty_stream(messages, tool_choice="none", reserve=None, head=None):
+      nonlocal calls
+      calls += 1
+      return _Notes("", "stop")
+
+    agent.stream = empty_stream
+    # First non-forced attempt calls the model once and sets cooldown.
+    self.assertFalse(asyncio.run(agent.compact(force=False)))
+    self.assertEqual(calls, 1)
+    # Immediate second non-forced attempt skips the model call.
+    self.assertFalse(asyncio.run(agent.compact(force=False)))
+    self.assertEqual(calls, 1)
+    # Forced compaction still bypasses cooldown; valid notes clears it.
+    async def good_stream(messages, tool_choice="none", reserve=None, head=None):
+      nonlocal calls
+      calls += 1
+      return _Notes("Summary ready.", "stop")
+
+    agent.stream = good_stream
+    self.assertTrue(asyncio.run(agent.compact(force=True)))
+    self.assertEqual(calls, 2)
+    self.assertEqual(agent._compact_skip_until_msgs, 0)
+
 
 if __name__ == "__main__":
   unittest.main()

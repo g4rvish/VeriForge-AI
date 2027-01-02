@@ -912,6 +912,8 @@ class Agent:
     self.last_verification_verdict = "NOT_RUN"
     self.last_verification_details = ""
     self._last_llm_call_monotonic = 0.0
+    # Message count threshold to skip retrying failed/empty compaction notes.
+    self._compact_skip_until_msgs = 0
 
   async def _pace_llm_call(self) -> None:
     """Sleeps briefly if MIN_CALL_INTERVAL_SEC is set (prevents free-tier 429s)."""
@@ -2250,6 +2252,8 @@ class Agent:
       cut -= 1
     if cut < 10:  # too few turns to be worth a notes call
       return bool(cuts)
+    if not force and len(self.messages) < self._compact_skip_until_msgs:
+      return bool(cuts)
     try:
       notes = await self._call_stream(
           self.messages[:cut] + [{"role": "user", "content": SUMMARY_PROMPT}],
@@ -2258,22 +2262,26 @@ class Agent:
           role="compaction",
       )
     except (openai.APIError, StreamCut, asyncio.TimeoutError) as exc:
+      self._compact_skip_until_msgs = len(self.messages) + 12
       await self.session.log(
           f"context: notes failed ({str(exc)[:200] or 'out of time'})"
       )
       return bool(cuts)
     await self.report(notes)
     if notes.finish is None:
+      self._compact_skip_until_msgs = len(self.messages) + 12
       await self.session.log(
           "context: the notes were cut short, so the turns are kept"
       )
       return bool(cuts)
     text = visible(notes.text)
     if not text:
+      self._compact_skip_until_msgs = len(self.messages) + 12
       await self.session.log(
           "context: the notes came back empty, so the turns are kept"
       )
       return bool(cuts)
+    self._compact_skip_until_msgs = 0
     if notes.finish == "length":
       text += "\n[the notes were cut off at the output limit]"
     reg_summary, _ = await self.read_constraint_register()
