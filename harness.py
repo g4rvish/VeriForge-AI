@@ -202,15 +202,17 @@ container, so they are real files of that format.
 - When revising provided guide specifications, templates, or schedules, EDIT them in place preserving section
   numbering, headings, layers, and substantive length — never replace a full template with a short stub.
 - Extract PDF text once to a temporary .txt file instead of calling pdftotext repeatedly on the same document.
+- Batch initial document/spreadsheet/CAD discovery into 1-2 consolidated Python scripts instead of writing many tiny single-query scripts (search_*.py / inspect_*.py), leaving ample budget for building deliverables, verification, and repair.
 - Before packaging a ZIP or finishing: (a) cross-check that counts/totals/IDs match across related CSV/XLSX/BOM/
   schedule deliverables and exist in governing source documents, (b) re-open generated DXF files with ezdxf to
   verify required layers and non-empty rows, (c) run ifcopenshell.validate(..., express_rules=True) plus 3D AABB clash and source-to-consumer
   connectivity checks on generated IFC/routing models, and (d) confirm every row of any deliverable constraint
   register has real cited evidence and numeric Actual vs Expected values (no blank/TBD placeholders).
 - For reviews, dispositions, or approval/reply memos, NEVER assume PASS or conditional approval by default:
-  inspect ALL checklists, inspection records, correspondence, and governing codes first; explicitly distinguish
-  PASS vs FAIL vs INCONCLUSIVE (whenever required data is missing); cite exact clauses/defects; and list every
-  required corrective action before concluding.
+  inspect ALL checklists, inspection records, correspondence, and governing codes first; explicitly evaluate EVERY
+  screen, clause, and section of each cited standard (using PASS, FAIL, or INCONCLUSIVE whenever required data is
+  missing — never silently omit a required screen or advance past an unresolved prerequisite); cite exact
+  clauses/defects; and list every required corrective action before concluding.
 - In any deliverable constraint register, enumerate EVERY governing hard and soft requirement from the source
   documents (never a partial sample of 1-2 rows) — omitting a requirement forfeits credit even when satisfied.
 - When outputting both spreadsheet (XLSX) and CSV schedules, verify row-by-row agreement in Python before packaging.
@@ -1202,7 +1204,13 @@ class Agent:
     import pathlib
     import shlex
     import tempfile
+    cad_baseline = {
+        k: v for k, v in (self.baseline_file_hashes or {}).items()
+        if k.lower().endswith((".ifc", ".dxf"))
+    }
     cmd = f"python3 -c {shlex.quote(PROBE_SCRIPT)} {shlex.quote(self.session.workdir)}"
+    if cad_baseline:
+      cmd += f" {shlex.quote(json.dumps(cad_baseline))}"
     try:
       res = await self.session.exec(cmd, timeout_sec=30)
       probe = parse_probe_output(res.get("output") or "")

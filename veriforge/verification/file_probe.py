@@ -217,7 +217,13 @@ def check_required_filenames(
 PROBE_SCRIPT = r"""
 import json, os, pathlib, re, sys, zipfile
 
-workdir = pathlib.Path(sys.argv[1]).resolve()
+workdir = pathlib.Path(sys.argv[1])
+skip_unchanged_hashes = {}
+if len(sys.argv) > 2 and sys.argv[2]:
+    try:
+        skip_unchanged_hashes = json.loads(sys.argv[2])
+    except Exception:
+        skip_unchanged_hashes = {}.resolve()
 results = {"workdir": str(workdir), "files": [], "misplaced": [], "issues": [], "warnings": [], "validators": {}}
 
 import csv as _csv, io as _io, tempfile as _tempfile
@@ -275,13 +281,26 @@ def _audit_ifc_file(label: str, path_obj: pathlib.Path, results: dict):
     try:
         model = ifcopenshell.open(str(path_obj))
         logger = ifcopenshell.validate.json_logger()
-        ifcopenshell.validate.validate(model, logger, express_rules=True)
+        try:
+            ifcopenshell.validate.validate(model, logger, express_rules=True)
+        except (ImportError, ModuleNotFoundError) as exc:
+            # e.g. ifcopenshell 0.8.5 requires optional _pytest for express_rules=True.
+            results["validators"]["ifcopenshell"] = f"{results['validators']['ifcopenshell']} (no-express-rules)"
+            results["warnings"].append(
+                f"VALIDATOR UNAVAILABLE (ifcopenshell express_rules): skipped EXPRESS rules on {label} ({exc})."
+            )
+            logger = ifcopenshell.validate.json_logger()
+            ifcopenshell.validate.validate(model, logger, express_rules=False)
         errs = list(getattr(logger, "statements", []) or [])
         if errs:
             first = str(errs[0].get("message", errs[0]))[:160] if isinstance(errs[0], dict) else str(errs[0])[:160]
             results["issues"].append(
                 f"IFC SCHEMA ERROR in {label}: {len(errs)} EXPRESS violation(s), first: {first}"
             )
+    except (ImportError, ModuleNotFoundError) as exc:
+        results["warnings"].append(
+            f"VALIDATOR UNAVAILABLE (ifcopenshell): IFC validation skipped on {label} ({exc})."
+        )
     except Exception as exc:
         results["issues"].append(f"IFC VALIDATION ERROR in {label}: {str(exc)[:180]}")
 
@@ -511,30 +530,44 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
             pass
     elif ext == ".ifc":
         try:
-            ifc_head = p.read_bytes()[:64]
-            if b"ISO-10303-21" not in ifc_head:
-                results["issues"].append(
-                    f"INVALID IFC FORMAT: {p} ({size} B) does not start with ISO-10303-21 STEP header."
-                )
-            elif "/output/" in str(p).replace("\\", "/").lower() or not any(
-                seg in str(p).replace("\\", "/").lower() for seg in ("/project/", "/inputs/", "/reference/")
-            ):
-                _audit_ifc_file(str(p), p, results)
+            norm_ifc = str(p).replace("\\", "/").lower()
+            is_unchanged_input = (
+                "/output/" not in norm_ifc
+                and rec.get("sha256")
+                and skip_unchanged_hashes.get(str(p)) == rec.get("sha256")
+            )
+            if not is_unchanged_input:
+                ifc_head = p.read_bytes()[:64]
+                if b"ISO-10303-21" not in ifc_head:
+                    results["issues"].append(
+                        f"INVALID IFC FORMAT: {p} ({size} B) does not start with ISO-10303-21 STEP header."
+                    )
+                elif "/output/" in norm_ifc or not any(
+                    seg in norm_ifc for seg in ("/project/", "/inputs/", "/reference/")
+                ):
+                    _audit_ifc_file(str(p), p, results)
         except OSError:
             pass
     elif ext == ".dxf":
         try:
-            dxf_head = p.read_bytes()[:256]
-            is_binary_dxf = dxf_head.startswith(b"AutoCAD Binary DXF")
-            is_ascii_dxf = b"SECTION" in dxf_head.upper() or dxf_head.lstrip().startswith((b"0\r\n", b"0\n", b"999\r\n", b"999\n"))
-            if not (is_binary_dxf or is_ascii_dxf):
-                results["issues"].append(
-                    f"INVALID DXF FORMAT: {p} ({size} B) does not have a valid ASCII or binary DXF header."
-                )
-            elif "/output/" in str(p).replace("\\", "/").lower() or not any(
-                seg in str(p).replace("\\", "/").lower() for seg in ("/project/", "/inputs/", "/reference/")
-            ):
-                _audit_dxf_file(str(p), p, rec, results)
+            norm_dxf = str(p).replace("\\", "/").lower()
+            is_unchanged_input = (
+                "/output/" not in norm_dxf
+                and rec.get("sha256")
+                and skip_unchanged_hashes.get(str(p)) == rec.get("sha256")
+            )
+            if not is_unchanged_input:
+                dxf_head = p.read_bytes()[:256]
+                is_binary_dxf = dxf_head.startswith(b"AutoCAD Binary DXF")
+                is_ascii_dxf = b"SECTION" in dxf_head.upper() or dxf_head.lstrip().startswith((b"0\r\n", b"0\n", b"999\r\n", b"999\n"))
+                if not (is_binary_dxf or is_ascii_dxf):
+                    results["issues"].append(
+                        f"INVALID DXF FORMAT: {p} ({size} B) does not have a valid ASCII or binary DXF header."
+                    )
+                elif "/output/" in norm_dxf or not any(
+                    seg in norm_dxf for seg in ("/project/", "/inputs/", "/reference/")
+                ):
+                    _audit_dxf_file(str(p), p, rec, results)
         except OSError:
             pass
     results["files"].append(rec)
