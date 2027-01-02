@@ -267,7 +267,7 @@ def _audit_register_csv(label: str, raw_txt: str, results: dict):
                 f"INCOMPLETE REGISTER CSV {label}: {placeholder_rows}/{len(body)} row(s) have only blank/placeholder values in key columns."
             )
 
-def _audit_ifc_file(label: str, path_obj: pathlib.Path, results: dict):
+def _audit_ifc_file(label: str, path_obj: pathlib.Path, rec: dict, results: dict):
     try:
         import ifcopenshell
         import ifcopenshell.validate
@@ -297,6 +297,23 @@ def _audit_ifc_file(label: str, path_obj: pathlib.Path, results: dict):
             results["issues"].append(
                 f"IFC SCHEMA ERROR in {label}: {len(errs)} EXPRESS violation(s), first: {first}"
             )
+        try:
+            phys_elems = list(model.by_type("IfcElement") or [])
+        except Exception:
+            phys_elems = []
+        try:
+            dist_elems = list(model.by_type("IfcDistributionElement") or [])
+        except Exception:
+            dist_elems = []
+        rec["ifc_elements"] = len(phys_elems)
+        rec["ifc_dist_elements"] = len(dist_elems)
+        norm_lbl = label.replace("\\", "/").lower()
+        if len(phys_elems) == 0 and ("/output/" in norm_lbl or "!" in norm_lbl or not any(
+            seg in norm_lbl for seg in ("/project/", "/inputs/", "/reference/")
+        )):
+            results["issues"].append(
+                f"EMPTY/SKELETON IFC MODEL in {label}: 0 IfcElement/distribution objects found (a schema-valid empty model is NOT a valid engineering solution)."
+            )
     except (ImportError, ModuleNotFoundError) as exc:
         results["warnings"].append(
             f"VALIDATOR UNAVAILABLE (ifcopenshell): IFC validation skipped on {label} ({exc})."
@@ -318,14 +335,22 @@ def _audit_dxf_file(label: str, path_obj: pathlib.Path, rec: dict, results: dict
         doc = ezdxf.readfile(str(path_obj))
         msp = doc.modelspace()
         layers = {}
+        text_ents = 0
         for ent in msp:
             ly = ent.dxf.layer if ent.dxf.hasattr("layer") else "0"
             layers[ly] = layers.get(ly, 0) + 1
+            if ent.dxftype() in ("TEXT", "MTEXT", "INSERT"):
+                text_ents += 1
         total_ents = sum(layers.values())
         rec["dxf_entities"] = total_ents
+        rec["dxf_text_entities"] = text_ents
         rec["dxf_layers"] = dict(sorted(layers.items(), key=lambda kv: -kv[1])[:12])
         if total_ents == 0:
             results["issues"].append(f"EMPTY DXF MODELSPACE in {label}: 0 entities found.")
+        elif "schedule" in pathlib.Path(label.split("!")[-1]).name.lower() and text_ents < 2:
+            results["issues"].append(
+                f"EMPTY SCHEDULE DXF in {label}: only {text_ents} TEXT/MTEXT/INSERT entity(ies) found in schedule drawing."
+            )
     except Exception as exc:
         results["issues"].append(f"INVALID/UNREADABLE DXF in {label}: {str(exc)[:180]}")
 
@@ -401,7 +426,7 @@ def _audit_zip_members(zip_path: pathlib.Path, zf: zipfile.ZipFile, names: list,
                     with _tempfile.NamedTemporaryFile(suffix=".ifc", delete=True) as tmp:
                         tmp.write(data)
                         tmp.flush()
-                        _audit_ifc_file(f"{zip_path}!{zmember}", pathlib.Path(tmp.name), results)
+                        _audit_ifc_file(f"{zip_path}!{zmember}", pathlib.Path(tmp.name), {}, results)
         except Exception as exc:
             results["issues"].append(f"ZIP MEMBER ERROR in {zip_path} ('{zmember}'): {str(exc)[:140]}")
 
@@ -449,15 +474,24 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
                         results["issues"].append(f"CORRUPT OOXML archive: {p} (bad member {bad})")
                     elif ext in (".xlsx", ".xlsm") and "/output/" in norm_p:
                         err_tokens = ("#REF!", "#DIV/0!", "#VALUE!", "#NAME?", "#NUM!")
+                        populated_cells = 0
+                        sheet_count = 0
                         for zname in zf.namelist():
                             if zname.startswith("xl/worksheets/sheet") and zname.endswith(".xml"):
+                                sheet_count += 1
                                 data = zf.read(zname).decode("utf-8", errors="ignore")
+                                populated_cells += len(re.findall(r"<(?:v|f|is)(?:\s[^>]*)?>", data))
                                 hits = [tok for tok in err_tokens if tok in data]
                                 if hits or ' t="e"' in data:
                                     results["issues"].append(
                                         f"EXCEL FORMULA ERROR in {p} ({zname}): {hits or ['t=e error cell']}"
                                     )
                                     break
+                        rec["xlsx_cells"] = populated_cells
+                        if sheet_count > 0 and populated_cells == 0:
+                            results["issues"].append(
+                                f"EMPTY WORKBOOK in {p}: 0 populated cells across {sheet_count} worksheet(s)."
+                            )
                     elif ext == ".docx":
                         if "word/document.xml" not in zf.namelist():
                             results["issues"].append(f"INVALID DOCX archive: {p} missing word/document.xml")
@@ -545,7 +579,7 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
                 elif "/output/" in norm_ifc or not any(
                     seg in norm_ifc for seg in ("/project/", "/inputs/", "/reference/")
                 ):
-                    _audit_ifc_file(str(p), p, results)
+                    _audit_ifc_file(str(p), p, rec, results)
         except OSError:
             pass
     elif ext == ".dxf":
@@ -627,7 +661,11 @@ def format_probe_summary(probe: dict[str, Any]) -> str:
     dxf_layers = f.get("dxf_layers")
     suffix = f" [zip members: {', '.join(members[:10])}]" if members else ""
     if dxf_layers:
-      suffix += f" [dxf entities={f.get('dxf_entities', 0)} layers={dxf_layers}]"
+      suffix += f" [dxf entities={f.get('dxf_entities', 0)} text={f.get('dxf_text_entities', 0)} layers={dxf_layers}]"
+    if f.get("ifc_elements") is not None:
+      suffix += f" [ifc elements={f.get('ifc_elements')} dist={f.get('ifc_dist_elements', 0)}]"
+    if f.get("xlsx_cells") is not None:
+      suffix += f" [xlsx cells={f.get('xlsx_cells')}]"
     lines.append(f"  - {f.get('path')} ({f.get('size', 0):,} B){suffix}")
   warnings = probe.get("warnings") or []
   validators = probe.get("validators") or {}

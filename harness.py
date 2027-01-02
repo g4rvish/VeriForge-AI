@@ -203,6 +203,7 @@ container, so they are real files of that format.
   numbering, headings, layers, and substantive length — never replace a full template with a short stub.
 - Extract PDF text once to a temporary .txt file instead of calling pdftotext repeatedly on the same document.
 - Batch initial document/spreadsheet/CAD discovery into 1-2 consolidated Python scripts instead of writing many tiny single-query scripts (search_*.py / inspect_*.py), leaving ample budget for building deliverables, verification, and repair.
+- Write a concise plan and create an end-to-end working script targeting the required output/ path early (first 25% of budget), then verify real engineering substance (non-zero routed/physical IFC elements, source-to-consumer connectivity, populated XLSX rows, and DXF schedule text — never an empty schema-valid skeleton) before polishing.
 - Before packaging a ZIP or finishing: (a) cross-check that counts/totals/IDs match across related CSV/XLSX/BOM/
   schedule deliverables and exist in governing source documents, (b) re-open generated DXF files with ezdxf to
   verify required layers and non-empty rows, (c) run ifcopenshell.validate(..., express_rules=True) plus 3D AABB clash and source-to-consumer
@@ -909,6 +910,11 @@ class Agent:
     self.read_cache = FileReadCache(enabled=READ_CACHE_ENABLED)
     self.bash_guard = BashRepeatGuard(max_repeats=2)
     self.stall_tracker = ProgressStallTracker(max_stall_turns=VERIFORGE_MAX_STALL_TURNS)
+    self.small_explore_scripts: set[str] = set()
+    self.has_output_write = False
+    self.tool_call_count = 0
+    self._sprawl_nudged = False
+    self._early_output_nudged = False
     self.baseline_file_hashes: dict[str, str] = {}
     self._adaptive_reserve_entered = False
     self.repair_rounds_used = 0
@@ -2229,7 +2235,42 @@ class Agent:
     )
     self.read_cache.invalidate(self.path(path))
     self.bash_guard.reset()
-    return f"{path} now holds {size} bytes"
+    nudge = self._record_write_and_nudge(path, size)
+    return f"{path} now holds {size} bytes{nudge}"
+
+  def _record_write_and_nudge(self, path: str, size: int) -> str:
+    """Tracks script sprawl and early deliverable creation; nudges once each."""
+    self.tool_call_count += 1
+    norm = (path or "").replace("\\", "/").lower()
+    base = posixpath.basename(norm)
+    is_output_target = (
+        "/output/" in norm
+        or norm.startswith("output/")
+        or base in ("solution.py", "submission.zip")
+        or base.endswith((".ifc", ".dxf", ".xlsx", ".xlsm", ".docx", ".pptx"))
+    )
+    if is_output_target:
+      self.has_output_write = True
+      return ""
+    explore_prefixes = ("inspect_", "search_", "check_", "dump_", "read_", "find_", "list_", "extract_", "show_")
+    if base.endswith(".py") and size <= 1200 and base.startswith(explore_prefixes):
+      self.small_explore_scripts.add(base)
+    if not self._sprawl_nudged and len(self.small_explore_scripts) >= 4:
+      self._sprawl_nudged = True
+      return (
+          "\n[VERIFORGE EFFICIENCY NUDGE] You have created "
+          f"{len(self.small_explore_scripts)} small single-query scripts. "
+          "Stop creating tiny search_*.py/inspect_*.py files: consolidate remaining discovery into ONE script, "
+          "summarize your plan (inputs, exact outputs, hard constraints), and start building the real deliverable in output/ now."
+      )
+    if not self._early_output_nudged and not self.has_output_write and self.tool_call_count >= 18:
+      self._early_output_nudged = True
+      return (
+          "\n[VERIFORGE PLANNING NUDGE] No deliverable has been written to output/ yet after "
+          f"{self.tool_call_count} writes. Build a working end-to-end deliverable script targeting output/ immediately "
+          "so you leave budget for verification, repair, and re-verification."
+      )
+    return ""
 
   async def edit_file(
       self, path: str, old_text: str, new_text: str, replace_all: bool = False
