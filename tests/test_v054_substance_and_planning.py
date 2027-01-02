@@ -23,7 +23,7 @@ class TestV054SubstanceAndPlanning(unittest.TestCase):
     )
     return parse_probe_output(proc.stdout)
 
-  def _make_fake_ifcopenshell(self, root: pathlib.Path, elem_count: int, dist_count: int):
+  def _make_fake_ifcopenshell(self, root: pathlib.Path, elem_count: int, dist_count: int, grid_count: int = 0):
     pkg = root / "ifcopenshell"
     pkg.mkdir(parents=True, exist_ok=True)
     (pkg / "__init__.py").write_text(
@@ -32,6 +32,7 @@ class TestV054SubstanceAndPlanning(unittest.TestCase):
         f"    def by_type(self, t):\n"
         f"        if t == 'IfcElement': return [object()]*{elem_count}\n"
         f"        if t == 'IfcDistributionElement': return [object()]*{dist_count}\n"
+        f"        if t == 'IfcGrid': return [object()]*{grid_count}\n"
         "        return []\n"
         "def open(path): return _M()\n",
         encoding="utf-8",
@@ -44,11 +45,29 @@ class TestV054SubstanceAndPlanning(unittest.TestCase):
         encoding="utf-8",
     )
 
+  def _make_fake_ezdxf(self, root: pathlib.Path, ents: list[tuple[str, str]]):
+    pkg = root / "ezdxf"
+    pkg.mkdir(parents=True, exist_ok=True)
+    spec = repr(ents)
+    (pkg / "__init__.py").write_text(
+        '__version__ = "1.4.4"\n'
+        "class _Dxf:\n"
+        "    def __init__(self, layer): self.layer = layer\n"
+        "    def hasattr(self, k): return k == 'layer'\n"
+        "class _Ent:\n"
+        "    def __init__(self, t, l): self._t = t; self.dxf = _Dxf(l)\n"
+        "    def dxftype(self): return self._t\n"
+        "class _Doc:\n"
+        f"    def modelspace(self): return [_Ent(t, l) for t, l in {spec}]\n"
+        "def readfile(path): return _Doc()\n",
+        encoding="utf-8",
+    )
+
   def test_skeleton_ifc_model_is_flagged(self):
     with tempfile.TemporaryDirectory() as tmp:
       wd = pathlib.Path(tmp)
       fake = wd / "_fake"
-      self._make_fake_ifcopenshell(fake, elem_count=0, dist_count=0)
+      self._make_fake_ifcopenshell(fake, elem_count=0, dist_count=0, grid_count=0)
       out = wd / "output"
       out.mkdir()
       (out / "model.ifc").write_text(
@@ -57,8 +76,22 @@ class TestV054SubstanceAndPlanning(unittest.TestCase):
       )
       probe = self._run_probe(wd, extra_env={"PYTHONPATH": str(fake)})
       self.assertTrue(any("EMPTY/SKELETON IFC MODEL" in i for i in probe["issues"]), probe["issues"])
-      summary = format_probe_summary(probe)
-      self.assertIn("ifc elements=0 dist=0", summary)
+      self.assertIn("ifc elements=0 dist=0", format_probe_summary(probe))
+
+  def test_grid_only_ifc_model_warns_instead_of_hard_failing(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      wd = pathlib.Path(tmp)
+      fake = wd / "_fake"
+      self._make_fake_ifcopenshell(fake, elem_count=0, dist_count=0, grid_count=2)
+      out = wd / "output"
+      out.mkdir()
+      (out / "coord_grid.ifc").write_text(
+          "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n",
+          encoding="utf-8",
+      )
+      probe = self._run_probe(wd, extra_env={"PYTHONPATH": str(fake)})
+      self.assertFalse(any("EMPTY/SKELETON IFC MODEL" in i for i in probe["issues"]), probe["issues"])
+      self.assertTrue(any("IFC HAS NO IfcElement" in w for w in probe["warnings"]), probe["warnings"])
 
   def test_populated_ifc_model_passes_and_reports_counts(self):
     with tempfile.TemporaryDirectory() as tmp:
@@ -73,10 +106,35 @@ class TestV054SubstanceAndPlanning(unittest.TestCase):
       )
       probe = self._run_probe(wd, extra_env={"PYTHONPATH": str(fake)})
       self.assertFalse(any("EMPTY/SKELETON IFC MODEL" in i for i in probe["issues"]), probe["issues"])
-      summary = format_probe_summary(probe)
-      self.assertIn("ifc elements=24 dist=18", summary)
+      self.assertIn("ifc elements=24 dist=18", format_probe_summary(probe))
 
-  def test_empty_vs_populated_xlsx_workbook(self):
+  def test_dxf_schedule_context_aware(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      wd = pathlib.Path(tmp)
+      out = wd / "output"
+      out.mkdir()
+      (out / "ct_schedule.dxf").write_text("0\nSECTION\n2\nHEADER\n0\nENDSEC\n0\nEOF\n", encoding="utf-8")
+
+      # 1. Truly blank schedule (1 line, 0 text) -> hard error.
+      fake_blank = wd / "_fake_blank"
+      self._make_fake_ezdxf(fake_blank, [("LINE", "0")])
+      p_blank = self._run_probe(wd, extra_env={"PYTHONPATH": str(fake_blank)})
+      self.assertTrue(any("EMPTY SCHEDULE DXF" in i for i in p_blank["issues"]), p_blank["issues"])
+
+      # 2. Linework-only drawing with >=10 geometric entities -> warning only.
+      fake_geom = wd / "_fake_geom"
+      self._make_fake_ezdxf(fake_geom, [("LINE", "GRID")] * 12)
+      p_geom = self._run_probe(wd, extra_env={"PYTHONPATH": str(fake_geom)})
+      self.assertFalse(any("EMPTY SCHEDULE DXF" in i for i in p_geom["issues"]), p_geom["issues"])
+      self.assertTrue(any("SCHEDULE DXF HAS LOW TEXT COUNT" in w for w in p_geom["warnings"]), p_geom["warnings"])
+
+      # 3. ATTRIB/ACAD_TABLE entities satisfy schedule text check cleanly.
+      fake_tbl = wd / "_fake_tbl"
+      self._make_fake_ezdxf(fake_tbl, [("ACAD_TABLE", "PLANT"), ("ATTRIB", "PLANT")])
+      p_tbl = self._run_probe(wd, extra_env={"PYTHONPATH": str(fake_tbl)})
+      self.assertEqual(p_tbl["issues"], [])
+
+  def test_empty_chart_vs_populated_xlsx_workbook(self):
     with tempfile.TemporaryDirectory() as tmp:
       wd = pathlib.Path(tmp)
       out = wd / "output"
@@ -85,6 +143,11 @@ class TestV054SubstanceAndPlanning(unittest.TestCase):
       with zipfile.ZipFile(empty_x, "w") as zf:
         zf.writestr("[Content_Types].xml", "<Types/>")
         zf.writestr("xl/worksheets/sheet1.xml", "<worksheet><sheetData/></worksheet>")
+      chart_x = out / "chart_only.xlsx"
+      with zipfile.ZipFile(chart_x, "w") as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("xl/worksheets/sheet1.xml", "<worksheet><sheetData/></worksheet>")
+        zf.writestr("xl/charts/chart1.xml", "<chartSpace/>")
       full_x = out / "full.xlsx"
       with zipfile.ZipFile(full_x, "w") as zf:
         zf.writestr("[Content_Types].xml", "<Types/>")
@@ -94,6 +157,8 @@ class TestV054SubstanceAndPlanning(unittest.TestCase):
         )
       probe = self._run_probe(wd)
       self.assertTrue(any("EMPTY WORKBOOK" in i and "empty.xlsx" in i for i in probe["issues"]), probe["issues"])
+      self.assertFalse(any("EMPTY WORKBOOK" in i and "chart_only.xlsx" in i for i in probe["issues"]), probe["issues"])
+      self.assertTrue(any("embedded charts/drawings" in w and "chart_only.xlsx" in w for w in probe["warnings"]), probe["warnings"])
       self.assertFalse(any("EMPTY WORKBOOK" in i and "full.xlsx" in i for i in probe["issues"]), probe["issues"])
       summary = format_probe_summary(probe)
       self.assertIn("xlsx cells=0", summary)

@@ -305,15 +305,29 @@ def _audit_ifc_file(label: str, path_obj: pathlib.Path, rec: dict, results: dict
             dist_elems = list(model.by_type("IfcDistributionElement") or [])
         except Exception:
             dist_elems = []
+        # Context-aware check: legitimate coordination/grid/annotation IFCs may have 0 IfcElement.
+        non_spatial_count = 0
+        for _ifc_t in ("IfcGrid", "IfcAnnotation", "IfcOpeningElement", "IfcSpatialZone", "IfcZone", "IfcProxy"):
+            try:
+                non_spatial_count += len(list(model.by_type(_ifc_t) or []))
+            except Exception:
+                pass
         rec["ifc_elements"] = len(phys_elems)
         rec["ifc_dist_elements"] = len(dist_elems)
+        rec["ifc_non_spatial"] = non_spatial_count
         norm_lbl = label.replace("\\", "/").lower()
-        if len(phys_elems) == 0 and ("/output/" in norm_lbl or "!" in norm_lbl or not any(
+        is_deliv = ("/output/" in norm_lbl or "!" in norm_lbl or not any(
             seg in norm_lbl for seg in ("/project/", "/inputs/", "/reference/")
-        )):
-            results["issues"].append(
-                f"EMPTY/SKELETON IFC MODEL in {label}: 0 IfcElement/distribution objects found (a schema-valid empty model is NOT a valid engineering solution)."
-            )
+        ))
+        if is_deliv and len(phys_elems) == 0:
+            if non_spatial_count == 0:
+                results["issues"].append(
+                    f"EMPTY/SKELETON IFC MODEL in {label}: 0 IfcElement and 0 grid/annotation/zone objects found (a schema-valid empty model is NOT a valid engineering solution)."
+                )
+            else:
+                results["warnings"].append(
+                    f"IFC HAS NO IfcElement ({non_spatial_count} grid/annotation/zone object(s) present) in {label}: verify whether physical/distribution elements are required."
+                )
     except (ImportError, ModuleNotFoundError) as exc:
         results["warnings"].append(
             f"VALIDATOR UNAVAILABLE (ifcopenshell): IFC validation skipped on {label} ({exc})."
@@ -336,21 +350,32 @@ def _audit_dxf_file(label: str, path_obj: pathlib.Path, rec: dict, results: dict
         msp = doc.modelspace()
         layers = {}
         text_ents = 0
+        geom_ents = 0
         for ent in msp:
             ly = ent.dxf.layer if ent.dxf.hasattr("layer") else "0"
             layers[ly] = layers.get(ly, 0) + 1
-            if ent.dxftype() in ("TEXT", "MTEXT", "INSERT"):
+            dt = ent.dxftype()
+            if dt in ("TEXT", "MTEXT", "ATTRIB", "ATTDEF", "INSERT", "ACAD_TABLE"):
                 text_ents += 1
+            elif dt in ("LINE", "LWPOLYLINE", "POLYLINE", "ARC", "CIRCLE", "SOLID", "HATCH", "SPLINE"):
+                geom_ents += 1
         total_ents = sum(layers.values())
         rec["dxf_entities"] = total_ents
         rec["dxf_text_entities"] = text_ents
         rec["dxf_layers"] = dict(sorted(layers.items(), key=lambda kv: -kv[1])[:12])
+        norm_dxf_lbl = label.replace("\\", "/").lower()
+        is_dxf_deliv = ("/output/" in norm_dxf_lbl or "!" in norm_dxf_lbl)
         if total_ents == 0:
             results["issues"].append(f"EMPTY DXF MODELSPACE in {label}: 0 entities found.")
-        elif "schedule" in pathlib.Path(label.split("!")[-1]).name.lower() and text_ents < 2:
-            results["issues"].append(
-                f"EMPTY SCHEDULE DXF in {label}: only {text_ents} TEXT/MTEXT/INSERT entity(ies) found in schedule drawing."
-            )
+        elif is_dxf_deliv and "schedule" in pathlib.Path(label.split("!")[-1]).name.lower() and text_ents < 2:
+            if geom_ents >= 10:
+                results["warnings"].append(
+                    f"SCHEDULE DXF HAS LOW TEXT COUNT in {label}: {text_ents} text/table/block entity(ies), {geom_ents} geometry entity(ies) — verify tabular labels are not missing."
+                )
+            else:
+                results["issues"].append(
+                    f"EMPTY SCHEDULE DXF in {label}: only {text_ents} TEXT/MTEXT/ATTRIB/INSERT/ACAD_TABLE entity(ies) and {geom_ents} geometry entity(ies)."
+                )
     except Exception as exc:
         results["issues"].append(f"INVALID/UNREADABLE DXF in {label}: {str(exc)[:180]}")
 
@@ -488,10 +513,19 @@ def check_file(p: pathlib.Path, misplaced: bool = False):
                                     )
                                     break
                         rec["xlsx_cells"] = populated_cells
+                        has_embedded_visual = any(
+                            zn.startswith(("xl/charts/", "xl/drawings/")) and zn.endswith(".xml")
+                            for zn in zf.namelist()
+                        )
                         if sheet_count > 0 and populated_cells == 0:
-                            results["issues"].append(
-                                f"EMPTY WORKBOOK in {p}: 0 populated cells across {sheet_count} worksheet(s)."
-                            )
+                            if has_embedded_visual:
+                                results["warnings"].append(
+                                    f"WORKBOOK HAS 0 SHEET CELLS (embedded charts/drawings present) in {p}."
+                                )
+                            else:
+                                results["issues"].append(
+                                    f"EMPTY WORKBOOK in {p}: 0 populated cells across {sheet_count} worksheet(s)."
+                                )
                     elif ext == ".docx":
                         if "word/document.xml" not in zf.namelist():
                             results["issues"].append(f"INVALID DOCX archive: {p} missing word/document.xml")
