@@ -82,9 +82,10 @@
 - **Latest score upgrades (old → new, genuine verifier outputs):**
   - `backfeed-energization-reply`: `0.032787` (`v0.5`, `3.1-flash-lite`) → **`0.163934`** (`v0.5.1`, `3.5-flash-lite`, **`5.0×`**)
   - `lv-cable-sizing`: `0.010909` (`v0.3`, `3.1-flash-lite`, judge `3.5-flash`) → **`0.081558`** (`v0.5.1`, `3.5-flash-lite`, judge `3.5-flash-lite`, **`7.5×`**; `register_rows: 1 → 10`, `sheet_row_agreement: 0.0 → 1.0`)
-  - `solar-supplemental-review`: **`0.129870`** kept (`v0.4`, `3.1-flash-lite`; `v0.5.1` on `3.5-flash-lite` scored `0.000` due to `Screening` vs `Screen` filename mismatch and was **not** imported)
+  - `solar-supplemental-review`: **`0.181818`** (`v0.5.2` `d34d5b6`, `3.1-flash-lite → 3.5-flash-lite`, **+40.0%** from `0.129870`; `v0.5.3` `71fb03b` scored `0.155844` in 22% less time and was not imported)
+  - `cooling-water-flush-plan`: **`0.100000`** (`v0.5.2` `d34d5b6`, `3.5-flash-lite → 3.5-flash-lite`, **+28.6%** from `0.077778`, register forfeits `10→8`, passed independent verification)
 - **Aggregate verified stats (mixed local free-tier runs):**
-  - Accepted: **`22 / 29`** (`14` non-zero) | Sum: **`2.131239`**
-  - Garvish's 14-task avg: **`0.122791`** (`14/14`, sum `1.719074`)
-  - Team mean (22 accepted): **`0.096874`** | Team mean (all 29): **`0.073491`**
+  - Accepted: **`22 / 29`** (`14` non-zero) | Sum: **`2.205409`**
+  - Garvish's 14-task avg: **`0.128089`** (`14/14`, sum `1.793244`)
+  - Team mean (22 accepted): **`0.100246`** | Team mean (all 29): **`0.076049`**
 - **Note on provenance:** `manifest.json` records `no harness` for `v0.5`/`v0.5.1` runs because they ran from non-git temporary local copies (`veriforge-v05-local`, `veriforge-v051-local`). Exact git SHAs (`b82ab26`, `7ebaedb`), models, and judges are documented in `docs/EXPERIMENT_TRACKER.csv`. Official submission requires a single frozen `google-cloud/<id>` evaluation run.

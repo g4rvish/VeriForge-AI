@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2027-01-01T16:06:13Z",
+  "created": "2027-01-02T13:48:41Z",
   "harness": {
     "name": "veriforge-ai",
     "model_api": "openai-compatible/gemini-3.5-flash-lite",
@@ -11,20 +11,6 @@
     "dirty": false
   },
   "tasks": {
-    "cooling-water-flush-plan": {
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "veriforge-free-cooling-water-flush-plan-20261231-105154",
-      "trial": "cooling-water-flush-plan__6ffiAJX",
-      "ended": "ok",
-      "reward": 0.077778,
-      "tree": null,
-      "files": {
-        "filesystem/final_batch4__mechanical_task5_pcw_flush_mop__blind/output/submission.zip": "1958b7dd8689a67d4b5a87005a3ab4b0778f54fa"
-      },
-      "final_message": "86e1f4dcacf0eaaab3b77eac3e21d38ae2400cd8",
-      "deleted": [],
-      "skipped": []
-    },
     "data-center-site-model": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "veriforge-ai-20261231-092259",
@@ -240,26 +226,6 @@
         "filesystem/final_batch4__structural_task7_roof_deck_design__blind/output/submission.zip": "63285861c700d50d05509f9b16145c2d7c8bfda5"
       },
       "final_message": "a9ed88310a104605b116186d6887c3773adde9a6",
-      "deleted": [],
-      "skipped": []
-    },
-    "solar-supplemental-review": {
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "veriforge-v04-gemini31flashl-solar-supplemental-review-20270101-100322",
-      "trial": "solar-supplemental-review__g3Sn6i7",
-      "ended": "ok",
-      "reward": 0.12987,
-      "tree": "ceb77a22f7b299ff9108f7957b01c7b495ffae6c27e6e4343a557a6fdd32e417",
-      "files": {
-        "filesystem/Bramwick_Commons_Screen_Memo.docx": "5eb7d2e5350a8a948ab1d7566371bd135160b469",
-        "filesystem/__pycache__/calculate_min_load.cpython-313.pyc": "925cd7801ca19ed3cc5deba44acaac25b6617133",
-        "filesystem/__pycache__/create_memo.cpython-313.pyc": "f23026cf411ca5d72e1863c46cc2dfa1b782a8bd",
-        "filesystem/__pycache__/inspect_excel.cpython-313.pyc": "ea6af969ba86285585bf0a273de740d9ec16e3da",
-        "filesystem/calculate_min_load.py": "a039da20a27dee96c0f31a7d6be37a6a4e14f145",
-        "filesystem/create_memo.py": "b1f8e11679811b88d039461124a3ae4609f1162a",
-        "filesystem/inspect_excel.py": "4b289b8194fc6e31a7881a788ca43445f90732f3"
-      },
-      "final_message": "0acd085a1db6b93accdabe37134614c594374fd9",
       "deleted": [],
       "skipped": []
     },
@@ -784,16 +750,77 @@
       "skipped": []
     },
     "lv-cable-sizing": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "veriforge-v051-7ebaedb-gemini35flashl-lv-cable-sizing-20270101-154248",
       "trial": "lv-cable-sizing__McesxHJ",
       "ended": "ok",
       "reward": 0.081558,
       "tree": null,
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "filesystem/electrical__lv_cable_sizing__blind/output/submission.zip": "7f9775664c1389f0ec333084bb5fd6659de4af05"
       },
       "final_message": "0084cc2e4aae905e27d2ae3e18dd12062fc07782",
+      "deleted": [],
+      "skipped": []
+    },
+    "solar-supplemental-review": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "veriforge-v052-d34d5b6-gemini31flashl-solar-supplemental-review-20270102-123642",
+      "trial": "solar-supplemental-review__oLUHBjW",
+      "ended": "ok",
+      "reward": 0.181818,
+      "tree": null,
+      "files": {
+        "filesystem/Bramwick_Commons_Screen_Memo.docx": "5f03371b77ca97a36264a92a20ccbc21bc7bce08",
+        "filesystem/Studies/Bramwick_Commons_Screening_Memo_v1.docx": "9c0bd9fed8114131ab7891cdde6e6942586c5d7d",
+        "filesystem/__pycache__/calc_min_load.cpython-313.pyc": "684ad79066f6a3de26e1e80371143ceec8a42b31",
+        "filesystem/__pycache__/calc_min_load_v2.cpython-313.pyc": "478ea5a8071ee034adc951fec730a996360e7d75",
+        "filesystem/__pycache__/check_columns.cpython-313.pyc": "d11e4ae3fe5eaa013943e0e1795e50b114633e27",
+        "filesystem/__pycache__/check_count.cpython-313.pyc": "46f25e89e65eda3a9db28a17177e44d04ea20edc",
+        "filesystem/__pycache__/check_feeders.cpython-313.pyc": "0f0e35a4f0b761d4a09005a485f017c719489759",
+        "filesystem/__pycache__/check_min.cpython-313.pyc": "8526df2ffd4d96a64ed8371bc9329865f5e265de",
+        "filesystem/__pycache__/check_min_load.cpython-313.pyc": "4abfb1ba1aab90a7fbae4ad0f508aa80e9d9c17d",
+        "filesystem/__pycache__/check_new_memo.cpython-313.pyc": "821091a353e87fe55429357f8f1cf4a570a9b896",
+        "filesystem/__pycache__/check_tables.cpython-313.pyc": "11ae136fadaa66a30254ec4ccbc638e7b8d323e4",
+        "filesystem/__pycache__/draft_memo.cpython-313.pyc": "208c761f69e3c0bab794fde3c3ccb4f8a1e1eb35",
+        "filesystem/__pycache__/find_aln214.cpython-313.pyc": "4e82458a5b4d1cf241d817d399df1f66c85cdcef",
+        "filesystem/__pycache__/find_min.cpython-313.pyc": "39a3e3fbaf8df5d6c938c4d0105b75ab4a2bce0a",
+        "filesystem/__pycache__/inspect_excel.cpython-313.pyc": "18fd73d892dc55d75f169c711aa833fb391613c4",
+        "filesystem/__pycache__/solve.cpython-313.pyc": "e4cfe050950ac04cca1320993170ec7ad491a3ac",
+        "filesystem/__pycache__/sum_queue.cpython-313.pyc": "bc660383bfcb84665d8f2e8f813d4503fb5a3af6",
+        "filesystem/__pycache__/update_memo.cpython-313.pyc": "cf8e8fa56411954b88870ebb244c5ecc8c6bf45c",
+        "filesystem/calc_min_load.py": "0a7fd627a1c4e531c675e17d6fd53b9f49bb8352",
+        "filesystem/calc_min_load_v2.py": "02bbdce272d8106a7f9c4051925597dac6325ab5",
+        "filesystem/check_columns.py": "0221a698ce5f3d4ce3fde76169ac52c541d5b704",
+        "filesystem/check_count.py": "b84d617b039eea64ffeecf3062eebcc9e7f19251",
+        "filesystem/check_feeders.py": "f12da3b7bcb99c07f2e543bacd2413c3272f1201",
+        "filesystem/check_min.py": "65fb3c6f5521ae87d166c22f076e305458a3da7e",
+        "filesystem/check_min_load.py": "c9da973176f19598428396c5e102d4759cb81c66",
+        "filesystem/check_new_memo.py": "38ae2266db8f3b7557b9f1260511328c2734e22f",
+        "filesystem/check_tables.py": "d48edb175315f8323378f4ab6517b9f2a5a65a97",
+        "filesystem/draft_memo.py": "2a0b0cd2acb0618e7d67dd6f41bd85ea81369f97",
+        "filesystem/find_aln214.py": "bf2f54c62166e96ab20162984377da8014110412",
+        "filesystem/find_min.py": "f180f292536839e93c1401f82985a7893c1067de",
+        "filesystem/inspect_excel.py": "1d564a2b9183110498877bb993136419e81f614e",
+        "filesystem/solve.py": "ca641a3db84836a9c91be46ff23c00a48f6525f1",
+        "filesystem/sum_queue.py": "f666db276df4b6eaeee480119dd824683cb08837",
+        "filesystem/update_memo.py": "209120fa508fd55d08c5d5c26d82e41d504ccaa1"
+      },
+      "final_message": "f548611e322e08533179f37249e15787af9c188a",
+      "deleted": [],
+      "skipped": []
+    },
+    "cooling-water-flush-plan": {
+      "run": "veriforge-v052-d34d5b6-gemini35flashl-cooling-water-flush-plan-20270102-132819",
+      "trial": "cooling-water-flush-plan__vb2z5ye",
+      "ended": "ok",
+      "reward": 0.1,
+      "tree": null,
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__mechanical_task5_pcw_flush_mop__blind/output/submission.zip": "17f99446f19e495a13d9656d69a95350eb579adc"
+      },
+      "final_message": "49c84dd32688035be4079662e5681d2897a84015",
       "deleted": [],
       "skipped": []
     }

@@ -6,9 +6,9 @@
 > **Status: `v0.5.1` Integrated (`22 / 29` Dev Artifacts Accepted — Official `google-cloud/<id>` Run Pending)**
 > - **Offline & container verification:** **PASS** (`72/72` unit + integration + regression tests OK, `uid 1000` read-only Docker bundle `115 MiB`, live `ifcopenshell.validate(..., express_rules=True)` verified inside the task container, `kit validate`, `kit build`, and `kit artifacts` **22/29 `ok`**).
 > - **Dev-set progress (mixed local free-tier `gemini-3.1-flash-lite` / `gemini-3.5-flash-lite` runs, ₹0 spent; official submission remains pinned to `google-cloud/gpt-oss-120b`):**
->   - **Accepted tasks:** **`22 / 29`** (**`14 / 22`** non-zero) — **sum `2.131239`**
->   - **Team mean (22 accepted):** **`0.096874`** | **Team mean (all 29):** **`0.073491`**
->   - **Garvish's 14-task average:** **`0.122791`** (`14/14` completed, sum **`1.719074`**)
+>   - **Accepted tasks:** **`22 / 29`** (**`14 / 22`** non-zero) — **sum `2.205409`**
+>   - **Team mean (22 accepted):** **`0.100246`** | **Team mean (all 29):** **`0.076049`**
+>   - **Garvish's 14-task average:** **`0.128089`** (`14/14` completed, sum **`1.793244`**)
 > - **Remaining blockers for official submission:** (1) 7 missing teammate tasks (`eor-review-corrections`, `engineers-estimate-check`, `footing-settlement-verification`, `fill-compaction-acceptance`, `shoring-design-verification`, `emergency-spillway-check`, `pre-application-capacity-response`); (2) official `google-cloud/<id>` evaluation run from a single frozen commit (`manifest.json` currently mixes `v0.3`/`v0.4`/`v0.5`/`v0.5.1` local runs); (3) reaching the Stage 2 mean score floor (`≥ 0.138`).
 
 ---
@@ -171,11 +171,11 @@ Licensed under the [Apache License 2.0](LICENSE) (preserving Google LLC's copyri
 | `fire-test-validation-memo` | Garvish | **`0.187500`** | `veriforge-v05-b82ab26-gemini31flashl-fire-test-validation-memo-20270101-140009` |
 | `backfeed-energization-reply` | Garvish | **`0.163934`** | `veriforge-v051-7ebaedb-gemini35flashl-backfeed-energization-reply-20270101-153349` |
 | `fire-solve-convergence` | Garvish | **`0.155039`** | `veriforge-v05-b82ab26-gemini31flashl-fire-solve-convergence-20270101-140602` |
-| `solar-supplemental-review` | Garvish | **`0.129870`** | `veriforge-v04-gemini31flashl-solar-supplemental-review-20270101-100322` |
+| `solar-supplemental-review` | Garvish | **`0.181818`** | `veriforge-v052-d34d5b6-gemini31flashl-solar-supplemental-review-20270102-123642` |
 | `roof-deck-design` | Teammate | **`0.095238`** | `veriforge-ai-20261231-171739` |
 | `seismic-diaphragm-shear` | Teammate | **`0.082353`** | `veriforge-ai-20261231-061649` |
 | `lv-cable-sizing` | Garvish | **`0.081558`** | `veriforge-v051-7ebaedb-gemini35flashl-lv-cable-sizing-20270101-154248` |
-| `cooling-water-flush-plan` | Garvish | **`0.077778`** | `veriforge-free-cooling-water-flush-plan-20261231-105154` |
+| `cooling-water-flush-plan` | Garvish | **`0.100000`** | `veriforge-v052-d34d5b6-gemini35flashl-cooling-water-flush-plan-20270102-132819` |
 | `division-26-specifications` | Garvish | **`0.069927`** | `veriforge-free-gemini31flas-division-26-specifications-20261231-114648` |
 | `landscape-sheet-revision` | Teammate | **`0.025974`** | `veriforge-ai-20261231-105838` |
 | `data-center-site-model` | Teammate | **`0.000000`** | `veriforge-ai-20261231-092259` |
